@@ -105,7 +105,7 @@
         + (D.redonda(m.forma) ? '' : '<label>Ancho<input type="number" inputmode="numeric" data-dim="W" value="' + m.W + '"><em>cm</em></label>') + '</div><button class="btn cz-ok-med" data-okmed>Usar estas medidas ✓</button></details>' + sig(); },
     forma: () => tit('Forma', '¿Qué <em>forma?</em>') + '<div class="cz-ops cz-formas">' + D.formasDe(m.uso).map(f => '<button class="cz-op' + (m.forma === f ? ' on' : '') + '" data-forma="' + f + '">' + svgForma(f) + '<b>' + D.FORMAS[f] + '</b></button>').join('') + '</div>',
     piedra: () => tit('Piedra', 'Escoge tu <em>piedra.</em>', 'Fotos reales de cada placa.') + '<div class="cz-fotos">' + D.PIEDRAS.map(p => '<button class="' + (!ayuda && !otraP && m.piedra === p.id ? 'on' : '') + '" data-piedra="' + p.id + '"><img src="img/piedras/' + p.id + '.jpg" alt="" loading="lazy"><b>' + p.nombre + '</b></button>').join('') + '</div>'
-      + '<button class="cz-otra' + (otraP != null ? ' on' : '') + '" data-otrap><b>Otra piedra</b><small>¿Buscas una que no está aquí? Dinos cuál</small></button>'
+      + '<button class="cz-otra' + (otraP != null ? ' on' : '') + '" data-otrap><b>Mármol, granito u otra</b><small>¿Buscas una que no está aquí? Dinos cuál</small></button>'
       + (otraP != null ? '<div class="cz-otra-f"><textarea id="cz-op" rows="2" maxlength="110" placeholder="Ej. mármol negro con vetas doradas, o la que vi en tal lugar…">' + esc(otraP) + '</textarea>' + sig() + '</div>' : '')
       + '<button class="btn cz-yo' + (ayuda ? ' on' : '') + '" data-ayuda>No sé, ayúdame a elegir</button>'
       + (otraP == null ? sig(ayuda ? 'Siguiente' : 'Seguir con ' + esc(D.piedra(m.piedra).nombre)) : ''),
@@ -135,7 +135,7 @@
         + (avisos.length ? '<p class="cz-aviso">' + avisos.join('<br>') + '</p>' : '')
         + '<div class="cz-fichas">'
         + ficha('<span class="cz-ico">📏</span>', 'Medidas', esc(D.medida(m)), (n ? n + ' personas · ' : '') + 'altura ' + m.H + ' cm', 'personas')
-        + ficha(otraP || ayuda ? '<span class="cz-ico">🪨</span>' : '<img src="img/piedras/' + m.piedra + '.jpg" alt="">', 'Piedra', otraP ? 'Otra: ' + esc(otraP) : ayuda ? 'Que me ayuden a elegir' : esc(D.piedra(m.piedra).nombre), 'Piedra sinterizada de 12 mm', 'piedra')
+        + ficha(otraP || ayuda ? '<span class="cz-ico">🪨</span>' : '<img src="img/piedras/' + m.piedra + '.jpg" alt="">', 'Piedra', otraP ? 'Otra: ' + esc(otraP) : ayuda ? 'Que me ayuden a elegir' : esc(D.piedra(m.piedra).nombre), otraP ? 'Te confirmamos disponibilidad' : 'Piedra sinterizada de 12 mm', 'piedra')
         + ficha(otraB ? '<span class="cz-ico">✍️</span>' : ifoto(fotoBase(m.base)), 'Base', otraB ? 'Otra: ' + esc(otraB) : esc(m.base === MIA ? 'Tu base dibujada' : D.BASES[m.base].nombre), '<i class="cz-dot" style="background:' + col.hex + '"></i>' + esc(col.nombre), 'base')
         + '</div>'
         + '<button class="btn oro cz-sig cz-si" data-si>✓ Sí, así la quiero</button>'

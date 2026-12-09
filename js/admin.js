@@ -1751,6 +1751,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     if (h === 'pedidos/clientes') return pedidos('clientes');
     if (h === 'pedidos/fechas') return fechas();
     if (h === 'manana') return manana();
+    if (h === 'agenda') return agendaVista();
     if (h === 'pedidos/deudas') return pedidos('deudas');
     if (h === 'pedidos/solicitudes') return solicitudes();
     if (h === 'pedidos/sobrantes' || h === 'sobrantes') { location.replace('#piedras'); return; }
@@ -1789,6 +1790,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const paso = (p, i) => '<li class="n-' + p.nivel + '"><button class="paso" data-paso="' + i + '"><i>' + (i + 1) + '</i><span><b>' + esc(p.titulo) + '</b><small>' + esc(p.porque) + '</small></span>' + (p.manual ? '' : '<em>›</em>') + '</button>' + (p.manual ? '<button class="chk" data-ag="' + esc(p.manual) + '" aria-label="Marcar hecha"></button>' : '') + '</li>';
     const sig = P[0];
     main.innerHTML = tit(saludo, fC(hoy()), '<button class="b chico" id="x-todo">Exportar</button>')
+      + preguntaHTML()
       + '<section class="rapido"><a class="r-cot" href="#piedras/cliente"><b>💲</b><span>Cotizar a un cliente</span></a><button class="r-din" id="r-din"><b>＋</b><span>Registrar dinero</span></button><button class="r-ped" id="r-ped"><b>＋</b><span>Nuevo pedido</span></button><a class="r-pla" href="#piedras/planes"><b>🧩</b><span>Planear placas</span></a></section>'
       + '<a class="mn-link" href="#manana"><b>📋</b><span>' + (new Date().getHours() < 14 ? '¿Qué hago hoy?' : '¿Qué hago mañana?') + '</span><i>›</i></a>' + sinFechaHTML()
       + '<section class="socio">'
@@ -1799,7 +1801,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
           : '<div class="sig ok"><small>Siguiente paso</small><b>Nada urgente. Buen momento para vender.</b><p>Contesta solicitudes y manda fotos de mesas entregadas.</p></div>')
         + (P.length > 1 ? '<ol class="cola">' + P.slice(1, 6).map((p, i) => paso(p, i + 1)).join('') + '</ol>' : '')
         + (P.length > 6 ? plegable('Ver los otros ' + (P.length - 6), '', '<ol class="cola">' + P.slice(6).map((p, i) => paso(p, i + 6)).join('') + '</ol>') : '')
-        + '<div class="socio-b"><button class="b chico" id="ag-n">＋ Tarea</button><a class="lnk" href="#v/agenda">Agenda completa ›</a></div>'
+        + '<div class="socio-b"><button class="b chico" id="ag-n">＋ Pendiente</button><a class="lnk" href="#agenda">Agenda completa ›</a></div>'
       + '</section>'
       + avisoPush()
       + '<section class="kpis">' + kpi('Dinero hoy', pesos(T.caja), T.caja < 0 ? 'r' : '', Object.entries(T.porQuien).filter(([, v]) => v).map(([q, v]) => esc(q) + ' ' + pesos(v)).join(' · '), '#dinero', 'hero')
@@ -1812,7 +1814,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     $('#r-din').onclick = () => registrar(); $('#r-ped').onclick = () => alta();
     $('#x-todo').onclick = () => hoja('Exportar todo', '<p class="nota">Todo lo del sistema en un archivo, para los socios.</p><button class="b negro grande" id="x-pdf">PDF</button><button class="b grande" id="x-xls">Excel</button>', h => { $('#x-pdf', h).onclick = () => { cerrarHoja(); pdfGeneral(); }; $('#x-xls', h).onclick = () => { cerrarHoja(); xlsGeneral(); }; });
     $('#ag-n').onclick = () => tarea(); $('#cuadre').onclick = () => cuadrarBanco();
-    $$('[data-paso]').forEach(b => b.onclick = () => { const p = P[+b.dataset.paso]; if (!p) return; if (p.accion === 'cuadre') cuadrarBanco(); else if (p.href) location.hash = p.href; else if (p.manual) location.hash = '#v/agenda'; });
+    $$('[data-paso]').forEach(b => b.onclick = () => { const p = P[+b.dataset.paso]; if (!p) return; if (p.accion === 'cuadre') cuadrarBanco(); else if (p.href) location.hash = p.href; else if (p.manual) location.hash = '#agenda'; });
+    enlazarPregunta();
     $$('[data-foco]').forEach(b => b.onclick = () => ponerFoco(b.dataset.foco));
     if ($('#foco-c')) $('#foco-c').onclick = () => hoja('Prioridad de hoy', '<p class="nota">¿En qué nos enfocamos hoy? Lo de esa área sube al principio de la lista.</p><div class="chips grandes">' + N.AREAS.map(([k, t]) => '<button data-foco2="' + k + '"' + (k === foco ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>', h => { $$('[data-foco2]', h).forEach(b => b.onclick = () => { cerrarHoja(); ponerFoco(b.dataset.foco2); }); });
     enlazarAgenda(); enlazarNC(); enlazarPush();
@@ -1909,7 +1912,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     return '<li class="t-' + a.tipo + (a.hecho ? ' hecho' : '') + '">' + (a.tipo === 'manual' ? '<button class="chk" data-ag="' + esc(a.id) + '" aria-label="Marcar hecha">' + (a.hecho ? '✓' : '') + '</button>' : '<i>' + ic + '</i>')
       + (href ? '<a href="' + href + '">' : '<span>') + '<b>' + esc(a.texto) + '</b><small>' + (a.sinFecha ? 'sin fecha de entrega' : fC(a.fecha) + ' · ' + enDias(a.dias)) + '</small>' + (href ? '</a>' : '</span>') + '</li>';
   }
-  function enlazarAgenda() { $$('[data-ag]').forEach(b => b.onclick = async () => { const a = M.agendaMan.find(x => x.id === b.dataset.ag); try { await A.nodoCambia('dinero/agenda/' + a.id, { hecho: !a.hecho }); await recargar(); } catch (e) { aviso(e.message); } }); }
+  function enlazarAgenda() { $$('[data-ag]').forEach(b => b.onclick = async () => { const a = M.agendaMan.find(x => x.id === b.dataset.ag); if (a && !a.hecho) return tareaHecha(a); try { await A.nodoCambia('dinero/agenda/' + a.id, { hecho: !a.hecho }); await recargar(); } catch (e) { aviso(e.message); } }); }
   function itemNoCuadra(x) {
     const r = x.ref || {}, href = r.pedido ? '#p=' + r.pedido : r.deuda ? '#d=' + r.deuda : r.aclarar || r.mov ? '#dinero' : '';
     return '<li class="g' + x.g + '">' + (href ? '<a href="' + href + '"' + (r.mov ? ' data-nmov="' + esc(r.mov) + '"' : '') + '>' : '<span>') + '<b>' + esc(x.t) + '</b><small>' + esc(x.d) + '</small>' + (href ? '</a>' : '</span>') + '</li>';
@@ -2274,7 +2277,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     pre = pre || {};
     const d = ed ? { tipo: ed.tipo, monto: String(ed.monto), cat: ed.cat || '', fecha: ed.fecha, quien: ed.quien || '', metodo: ed.metodo || '', nota: ed.nota || '', pedido: ed.pedido || '', deuda: ed.deuda || '', fondo: ed.fondo || '',
       origen: ed.tipo === 'in' ? (ed.pedido ? 'pedido' : ed.deuda ? 'prestamo' : ed.revisar ? '' : 'otro') : '', para: ed.tipo === 'out' ? (ed.pedido ? 'pedido' : ed.deuda ? 'deuda' : ed.revisar ? '' : 'general') : '', nuevoPrest: '', a: ed.a || '', q: '' }
-      : { tipo: pre.tipo || '', monto: pre.monto ? String(pre.monto) : '', cat: '', fecha: hoy(), quien: (() => { try { return localStorage.getItem('dkas-quien') || ''; } catch (e) { return ''; } })(), metodo: pre.metodo || '', nota: pre.nota || '', pedido: pre.pedido || '', deuda: pre.deuda || '', fondo: '', origen: pre.origen || (pre.pedido && pre.tipo === 'in' ? 'pedido' : ''), para: pre.para || (pre.pedido ? 'pedido' : ''), nuevoPrest: '', a: pre.a || '', q: '' };
+      : { tipo: pre.tipo || '', monto: pre.monto ? String(pre.monto) : '', cat: pre.cat || '', fecha: hoy(), quien: (() => { try { return localStorage.getItem('dkas-quien') || ''; } catch (e) { return ''; } })(), metodo: pre.metodo || '', nota: pre.nota || '', pedido: pre.pedido || '', deuda: pre.deuda || '', fondo: '', origen: pre.origen || (pre.pedido && pre.tipo === 'in' ? 'pedido' : ''), para: pre.para || (pre.pedido ? 'pedido' : ''), nuevoPrest: '', a: pre.a || '', q: '' };
     if (pre.pedido && !pre.tipo) d.tipo = '';
     const gente = [...new Set(['Zury', 'David'].concat(M.movs.filter(m => (m.fondo || '').slice(0, 3) !== 'pd:').map(m => m.quien).filter(Boolean)))];
     const activos = M.pedidos.filter(p => !p.cerrado || p.id === d.pedido);
@@ -2402,6 +2405,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
             pedido: (d.tipo === 'in' ? d.origen === 'pedido' : d.para === 'pedido') ? d.pedido : null, deuda: (d.tipo === 'in' ? d.origen === 'prestamo' : d.para === 'deuda') ? deudaId : null, fondo: d.tipo === 'out' ? fondo : null, a: d.tipo === 'out' ? d.a.trim().slice(0, 40) || null : null, revisar: null, cliente: null };
           try { localStorage.setItem('dkas-quien', x.quien); } catch (e) {}
           if (ed) await A.nodoCambia('dinero/movs/' + ed.id, x); else { Object.keys(x).forEach(k => x[k] == null && delete x[k]); await A.nodoAgrega('dinero/movs', x); }
+          if (!ed && pre.alGuardar) await pre.alGuardar(); // ej. el pendiente de la agenda queda hecho al registrar su dinero
         }, (d.tipo === 'in' ? 'Entrada' : 'Salida') + ' de ' + pesos(monto) + ' guardada', (ed ? 'Corrigió ' : 'Registró ') + (d.tipo === 'in' ? 'entrada ' : 'salida ') + pesos(monto) + ' · ' + d.cat + ' · ' + quien);
       }
       pintar();
@@ -2495,10 +2499,73 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     });
   }
 
-  function tarea() {
-    hoja('Nueva tarea', '<label class="campo">¿Qué hay que hacer?<input id="t-t" maxlength="120"></label><div class="dos-i"><label class="campo">¿Cuándo?<input id="t-f" type="date" value="' + hoy() + '"></label><label class="campo">Pedido (opcional)<select id="t-p"><option value="">Ninguno</option>' + M.pedidos.filter(p => !p.cerrado).map(p => '<option value="' + esc(p.id) + '">' + esc(M.nomPedido(p)) + '</option>').join('') + '</select></label></div><button class="b negro grande" id="t-ok">Agregar a la agenda</button>', h => {
-      $('#t-ok', h).onclick = async () => { const x = { texto: $('#t-t', h).value.trim(), fecha: $('#t-f', h).value || hoy(), pedido: $('#t-p', h).value || null, hecho: false }; if (!x.texto) return aviso('Escribe la tarea.'); cerrarHoja(); await guardarYa(() => A.nodoAgrega('dinero/agenda', x), 'Tarea agregada', 'Tarea: ' + x.texto); };
+  // ================= PENDIENTES (agenda a mano) =================
+  // cada pendiente tiene fecha de hacerlo; ese día el Dashboard pregunta en grande «¿Ya lo hiciste?» → Sí (y si es de dinero o placa, se registra) o Posponer (a otra fecha, y se vuelve a preguntar)
+  const CLASES = [['', 'Otra cosa'], ['pagar', '↑ Pagar'], ['cobrar', '↓ Cobrar'], ['placa', '◆ Comprar placa']];
+  const adivinaClase = t => /cobr/i.test(t) ? 'cobrar' : /placa/i.test(t) ? 'placa' : /\bpag|deposit|transfer/i.test(t) ? 'pagar' : '';
+  const claseDe = a => a.clase != null ? a.clase : adivinaClase(a.texto || '');
+  const aQuienDe = t => { const m = String(t || '').match(/pag\w*\s+a\s+([a-záéíóúñ]+)/i); return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : ''; };
+  const porPreguntar = () => M.agendaMan.filter(a => !a.hecho && (a.fecha || hoy()) <= hoy()).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  function preguntaHTML() {
+    const l = porPreguntar(); if (!l.length) return '';
+    const a = l[0], d = N.entre(hoy(), a.fecha || hoy()), c = claseDe(a);
+    return '<section class="preg-t"><small>' + (l.length > 1 ? 'Pendiente 1 de ' + l.length + ' · ' : 'Pendiente · ') + (d < 0 ? 'era para el ' + fC(a.fecha) + ' (' + enDias(d) + ')' : 'para hoy') + (a.pospuesta ? ' · pospuesto ' + a.pospuesta + (a.pospuesta > 1 ? ' veces' : ' vez') : '') + '</small>'
+      + '<h2>' + esc(a.texto) + '</h2>' + (a.monto ? '<p class="preg-m">' + pesos(a.monto) + '</p>' : '')
+      + '<p class="preg-q">¿Ya lo hiciste?</p><div class="preg-b"><button class="b verde grande" data-pt-si="' + esc(a.id) + '">✓ Sí, ya lo hice</button><button class="b grande" data-pt-pos="' + esc(a.id) + '">Posponer</button></div>'
+      + (c ? '<p class="nota">Si ya lo hiciste, te ayudo a registrar ' + (c === 'placa' ? 'lo que costó la placa' : c === 'cobrar' ? 'el dinero que entró' : 'el dinero que salió') + '.</p>' : '') + '</section>';
+  }
+  function enlazarPregunta() {
+    const tarea_ = id => M.agendaMan.find(x => x.id === id);
+    $$('[data-pt-si]').forEach(b => b.onclick = () => { const a = tarea_(b.dataset.ptSi); if (a) tareaHecha(a); });
+    $$('[data-pt-pos]').forEach(b => b.onclick = () => { const a = tarea_(b.dataset.ptPos); if (a) posponer(a); });
+  }
+  async function tareaHecha(a) {
+    const c = claseDe(a), marcar = () => A.nodoCambia('dinero/agenda/' + a.id, { hecho: true, hechoEl: hoy() });
+    if (!c) return guardarYa(marcar, 'Hecho ✓', 'Hizo: ' + a.texto);
+    const pre = Object.assign({ monto: a.monto || '', nota: String(a.texto).slice(0, 80), alGuardar: marcar }, c === 'cobrar' ? { tipo: 'in', origen: a.pedido ? 'pedido' : '', pedido: a.pedido || '' } : { tipo: 'out', para: a.pedido ? 'pedido' : '', pedido: a.pedido || '', cat: c === 'placa' ? 'Placa' : '', a: c === 'pagar' ? aQuienDe(a.texto) : '' });
+    hoja('¡Listo!', '<p><b>' + esc(a.texto) + '</b></p><p class="nota">' + (c === 'cobrar' ? '¿Registramos el dinero que entró?' : c === 'placa' ? '¿Registramos lo que costó la placa?' : '¿Registramos el dinero que salió?') + ' Al guardarlo, el pendiente queda hecho.</p>'
+      + '<button class="b negro grande" id="th-r">Sí, registrarlo ahora</button><button class="b grande" id="th-n">Ya está registrado: solo marcarlo hecho</button>', h => {
+      $('#th-r', h).onclick = () => { cerrarHoja(); registrar(null, pre); };
+      $('#th-n', h).onclick = async () => { cerrarHoja(); await guardarYa(marcar, 'Hecho ✓', 'Hizo: ' + a.texto); };
     });
+  }
+  function posponer(a) {
+    const op = [[1, 'Mañana'], [2, 'Pasado mañana'], [7, 'En una semana'], [14, 'En 2 semanas']];
+    hoja('Posponer', '<p><b>' + esc(a.texto) + '</b></p><p class="nota">¿Para cuándo? Ese día te lo vuelvo a preguntar.</p><div class="chips grandes">' + op.map(([n, t]) => '<button data-pn="' + n + '">' + t + '<small>' + fC(N.mas(hoy(), n)) + '</small></button>').join('') + '</div>'
+      + '<label class="campo">Otra fecha<input id="po-f" type="date" min="' + N.mas(hoy(), 1) + '"></label><button class="b negro grande" id="po-ok" disabled>Posponer</button>', h => {
+      let f = ''; const ok = $('#po-ok', h), set = v => { f = v > hoy() ? v : ''; ok.disabled = !f; ok.textContent = f ? 'Posponer al ' + fC(f) : 'Posponer'; $$('[data-pn]', h).forEach(b => b.classList.toggle('on', N.mas(hoy(), +b.dataset.pn) === f)); };
+      $$('[data-pn]', h).forEach(b => b.onclick = () => set(N.mas(hoy(), +b.dataset.pn))); $('#po-f', h).onchange = e => set(e.target.value);
+      ok.onclick = async () => { if (!f) return; cerrarHoja(); await guardarYa(() => A.nodoCambia('dinero/agenda/' + a.id, { fecha: f, pospuesta: (a.pospuesta || 0) + 1 }), 'Pospuesto al ' + fC(f), 'Pospuso: ' + a.texto + ' → ' + f); };
+    });
+  }
+  function tarea() {
+    const t = { clase: '', toco: false };
+    hoja('Nuevo pendiente', '<label class="campo">¿Qué hay que hacer?<input id="t-t" maxlength="120" placeholder="ej. pagarle a Blanga · comprar la placa de Becky"></label>'
+      + '<label class="campo">¿Para cuándo lo tienes que hacer?<input id="t-f" type="date" value="' + hoy() + '"></label><div class="chips" id="t-fs">' + [[0, 'Hoy'], [1, 'Mañana'], [2, 'Pasado mañana'], [7, 'En una semana']].map(([n, x]) => '<button data-fd="' + n + '"' + (n ? '' : ' class="on"') + '>' + x + '</button>').join('') + '</div>'
+      + '<div class="campo">¿Es de dinero o de placa? <small class="nota">así, cuando lo hagas, te ayudo a registrarlo</small><div class="chips" id="t-c">' + CLASES.map(([v, x]) => '<button data-cl="' + v + '"' + (v ? '' : ' class="on"') + '>' + x + '</button>').join('') + '</div></div>'
+      + '<label class="campo" id="t-mc" hidden>¿Cuánto? <small class="nota">opcional</small><input id="t-m" inputmode="decimal" placeholder="$0"></label>'
+      + '<label class="campo">Pedido (opcional)<select id="t-p"><option value="">Ninguno</option>' + M.pedidos.filter(p => !p.cerrado).map(p => '<option value="' + esc(p.id) + '">' + esc(M.nomPedido(p)) + '</option>').join('') + '</select></label>'
+      + '<button class="b negro grande" id="t-ok">Agregar a la agenda</button>', h => {
+      const pon = c => { t.clase = c; $$('[data-cl]', h).forEach(b => b.classList.toggle('on', b.dataset.cl === c)); $('#t-mc', h).hidden = !c; };
+      const fe = $('#t-f', h), marcaF = () => $$('[data-fd]', h).forEach(b => b.classList.toggle('on', N.mas(hoy(), +b.dataset.fd) === fe.value));
+      $('#t-t', h).oninput = e => { if (!t.toco) pon(adivinaClase(e.target.value)); };
+      $$('[data-cl]', h).forEach(b => b.onclick = () => { t.toco = true; pon(b.dataset.cl); });
+      $$('[data-fd]', h).forEach(b => b.onclick = () => { fe.value = N.mas(hoy(), +b.dataset.fd); marcaF(); }); fe.onchange = marcaF;
+      $('#t-ok', h).onclick = async () => { const x = { texto: $('#t-t', h).value.trim(), fecha: fe.value || hoy(), pedido: $('#t-p', h).value || null, hecho: false, clase: t.clase || null, monto: N.num($('#t-m', h).value) || null };
+        if (!x.texto) return aviso('Escribe qué hay que hacer.'); Object.keys(x).forEach(k => x[k] == null && delete x[k]); cerrarHoja(); await guardarYa(() => A.nodoAgrega('dinero/agenda', x), 'Pendiente agregado para ' + (x.fecha === hoy() ? 'hoy' : fC(x.fecha)), 'Pendiente: ' + x.texto); };
+    });
+  }
+  // agenda completa: todo lo pendiente ordenado por la fecha de hacerlo
+  function agendaVista() {
+    const l = M.agenda().filter(a => !a.hecho), G = [['Atrasados', a => a.dias < 0], ['Hoy', a => a.dias === 0], ['Mañana', a => a.dias === 1], ['Esta semana', a => a.dias > 1 && a.dias <= 7], ['Más adelante', a => a.dias > 7]];
+    const raw = id => M.agendaMan.find(x => x.id === id) || {};
+    const fila = a => a.tipo !== 'manual' ? itemAgenda(a) : '<li class="t-manual"><button class="chk" data-ag="' + esc(a.id) + '" aria-label="Ya lo hice"></button><span><b>' + esc(a.texto) + '</b><small>' + fC(a.fecha) + ' · ' + enDias(a.dias) + (claseDe(raw(a.id)) ? ' · ' + CLASES.find(c => c[0] === claseDe(raw(a.id)))[1] : '') + (raw(a.id).monto ? ' ' + pesos(raw(a.id).monto) : '') + '</small></span><button class="b chico" data-pt-pos="' + esc(a.id) + '">Posponer</button></li>';
+    const hechas = M.agendaMan.filter(a => a.hecho).sort((a, b) => (b.hechoEl || b.fecha || '').localeCompare(a.hechoEl || a.fecha || '')).slice(0, 15);
+    main.innerHTML = '<a class="volver" href="#inicio">← Dashboard</a>' + tit('Agenda', 'Tus pendientes por la fecha en que hay que hacerlos. Toca el círculo cuando ya lo hiciste.', '<button class="b negro" id="ag-n">＋ Pendiente</button>')
+      + G.map(([t, f]) => { const x = l.filter(f); return x.length ? '<section class="caja"><div class="caja-t"><h2>' + t + '</h2><span class="sub">' + x.length + '</span></div><ul class="agenda">' + x.map(fila).join('') + '</ul></section>' : ''; }).join('')
+      + (l.length ? '' : '<section class="caja">' + vacioTxt('No hay pendientes. ¡Todo al día!') + '</section>')
+      + (hechas.length ? plegable('Ya hechos', hechas.length + '', '<ul class="agenda">' + hechas.map(a => '<li class="t-manual hecho"><button class="chk" data-ag="' + esc(a.id) + '" aria-label="Desmarcar">✓</button><span><b>' + esc(a.texto) + '</b><small>' + (a.hechoEl ? 'hecho el ' + fC(a.hechoEl) : fC(a.fecha)) + '</small></span></li>').join('') + '</ul>') : '');
+    $('#ag-n').onclick = () => tarea(); enlazarAgenda(); enlazarPregunta();
   }
 
   // ---------- hoja (ventana de abajo), clave, avisos ----------

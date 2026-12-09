@@ -2278,6 +2278,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     if (pre.pedido && !pre.tipo) d.tipo = '';
     const gente = [...new Set(['Zury', 'David'].concat(M.movs.filter(m => (m.fondo || '').slice(0, 3) !== 'pd:').map(m => m.quien).filter(Boolean)))];
     const activos = M.pedidos.filter(p => !p.cerrado || p.id === d.pedido);
+    // los pedidos cerrados también se pueden escoger (un pago tardío, la herrería que se pagó después…): se muestran con «Ver pedidos cerrados»
+    const cerrados = () => M.pedidos.filter(p => p.cerrado && !activos.includes(p)).sort((a, b) => num(b.folio) - num(a.folio));
+    const conCerrados = (l, fila) => l.concat(cerrados().filter(p => d.verCerr || p.id === d.pedido).map(p => { const x = fila(p); x[2] = 'cerrado' + (x[2] ? ' · ' + x[2] : ''); return x; }))
+      .concat(cerrados().length ? [['__cerr', d.verCerr ? '− Ocultar pedidos cerrados' : '＋ Ver pedidos cerrados (' + cerrados().length + ')', d.verCerr ? '' : 'ya entregados o terminados']] : []);
     const arqs = M.clientes.filter(c => c.tipo === 'arquitecto'), OTRA = '__otra:', cliOtra = () => d.pedido.startsWith(OTRA) ? M.cli(d.pedido.slice(OTRA.length)) : null;
     const nomPedX = id => id.startsWith(OTRA) ? 'Otra mesa de ' + ((M.cli(id.slice(OTRA.length)) || {}).nombre || '') : M.nomPed(id);
     const chips = (k, l, val) => '<div class="chips" data-k="' + k + '">' + l.map(([v, t, sub]) => '<button data-v="' + esc(v) + '"' + (val === v ? ' class="on"' : '') + '>' + esc(t) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>').join('') + '</div>';
@@ -2293,6 +2297,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       deudasVivas().forEach(([x, s]) => l.push({ t: 'Pagarle a ' + x.nombre, sub: 'le debemos ' + pesos(s.falta), falta: s.falta, set: { para: 'deuda', deuda: x.id, pedido: '', cat: 'Pago de deuda', a: nom1(x.nombre) }, k: x.nombre + ' ' + (x.notas || '') + ' pago deuda debo' }));
       M.pedidos.filter(p => !p.cerrado).forEach(p => { const s = M.statsPedido(p), c = p.costos || {};
         Object.keys(COST_A_CAT).forEach(k => { const plan = num(c[k]), van = s.real[k] || 0; if (plan > van) l.push({ t: COST_A_CAT[k] + ' · ' + M.nomPedido(p), sub: (van ? 'van ' + pesos(van) + ' de ' : 'presupuesto ') + pesos(plan), set: { para: 'pedido', pedido: p.id, deuda: '', cat: COST_A_CAT[k] }, k: k + ' ' + (p.notas || '') + ' ' + (p.color || '') + (PISTA[k] || '') }); }); });
+      // pedidos cerrados: solo salen al escribir (ej. «base shamy»), para que no llenen la lista
+      if (String(d.q || '').trim()) M.pedidos.filter(p => p.cerrado).forEach(p => Object.keys(COST_A_CAT).forEach(k => l.push({ t: COST_A_CAT[k] + ' · ' + M.nomPedido(p), sub: 'pedido cerrado', set: { para: 'pedido', pedido: p.id, deuda: '', cat: COST_A_CAT[k] }, k: k + ' ' + (p.notas || '') + ' ' + (p.color || '') + (PISTA[k] || '') })));
       const vistos = new Set(); M.movs.filter(m => !N.esIn(m) && !m.pedido && !m.deuda && m.cat).slice().reverse().forEach(m => { if (vistos.has(m.cat) || vistos.size >= 4) return; vistos.add(m.cat); l.push({ t: m.cat + ' · gasto general', sub: 'la última vez: ' + pesos(m.monto), set: { para: 'general', pedido: '', deuda: '', cat: m.cat }, k: (m.nota || '') + ' ' + (m.a || '') }); });
       const q = sinAc(d.q).split(/\s+/).filter(Boolean);
       return q.length ? l.filter(x => { const t = sinAc(x.t + ' ' + x.sub + ' ' + x.k); return q.every(w => t.includes(w)); }) : l;
@@ -2324,13 +2330,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
           + (!d.tipo ? '' : '<label class="campo monto">Cantidad<input id="r-m" inputmode="decimal" placeholder="$0" value="' + esc(d.monto) + '"></label>'
           + (d.tipo === 'in'
             ? '<div class="campo">¿De dónde viene?' + chips('origen', [['pedido', 'Pago de un cliente'], ['prestamo', 'Préstamo'], ['otro', 'Otro ingreso']], d.origen) + '</div>'
-              + (d.origen === 'pedido' ? '<div class="campo">¿De qué pedido?' + chips('pedido', activos.map(p => { const s = M.statsPedido(p); return [p.id, M.nomPedido(p), s.precio ? 'debe ' + pesos(Math.max(s.porCobrar, 0)) : 'sin precio']; }).concat(arqs.map(c => [OTRA + c.id, '＋ Otra mesa de ' + c.nombre, 'arquitecto · pedido nuevo'])), d.pedido)
+              + (d.origen === 'pedido' ? '<div class="campo">¿De qué pedido?' + chips('pedido', (() => { const fila = p => { const s = M.statsPedido(p); return [p.id, M.nomPedido(p), s.precio ? 'debe ' + pesos(Math.max(s.porCobrar, 0)) : 'sin precio']; }; return conCerrados(activos.map(fila), fila); })().concat(arqs.map(c => [OTRA + c.id, '＋ Otra mesa de ' + c.nombre, 'arquitecto · pedido nuevo'])), d.pedido)
                 + (deMas ? '<p class="aviso">' + esc(cS.nombre) + ' es arquitecto y este pedido solo debe ' + pesos(Math.max(S.porCobrar, 0)) + '. Si este dinero es de <b>otra mesa</b>, toca «＋ Otra mesa de ' + esc(cS.nombre) + '».</p>' : '')
                 + (cliOtra() ? '<p class="aviso v">Se abre un <b>pedido nuevo</b> de ' + esc(cliOtra().nombre) + ' con este pago. Luego le llenas la mesa y el precio.</p>' : '') + '</div>' : '')
               + (d.origen === 'prestamo' ? '<div class="campo">¿Quién nos prestó?' + chips('deuda', M.deudas.map(x => [x.id, x.nombre, 'le debemos ' + pesos(M.statsDeuda(x).falta)]).concat([['__nuevo', '＋ Prestamista nuevo']]), d.deuda || (d.nuevoPrest ? '__nuevo' : '')) + (d.deuda === '__nuevo' || (!d.deuda && d.nuevoPrest) ? '<input id="r-np" placeholder="Nombre de quien prestó (se le crea su panel)" value="' + esc(d.nuevoPrest) + '">' : '') + '</div>' : '')
             : '<div class="campo ideas">💡 ¿En qué se fue? <small class="nota">escribe o toca una opción y se llena solo</small><input id="r-q" type="search" autocomplete="off" placeholder="ej. base enrique · gasolina · pago jaime" value="' + esc(d.q) + '"><div class="ideas-l" id="r-il"></div></div>'
               + '<div class="campo">¿Para qué es?' + chips('para', [['pedido', 'Gasto de un pedido'], ['deuda', 'Pagar una deuda'], ['general', 'Gasto general']], d.para) + '</div>'
-              + (d.para === 'pedido' ? '<div class="campo">¿De qué pedido?' + chips('pedido', activos.map(p => [p.id, M.nomPedido(p), piezaTxt(p).slice(0, 34)]), d.pedido) + '</div>' : '')
+              + (d.para === 'pedido' ? '<div class="campo">¿De qué pedido?' + chips('pedido', (() => { const fila = p => [p.id, M.nomPedido(p), piezaTxt(p).slice(0, 34)]; return conCerrados(activos.map(fila), fila); })(), d.pedido)
+                + (d.pedido && M.ped(d.pedido) && M.ped(d.pedido).cerrado ? '<p class="aviso">El pedido de ' + esc(M.nomPed(d.pedido)) + ' ya está cerrado. Este gasto se le suma y baja su ganancia.</p>' : '') + '</div>' : '')
               + (d.para === 'deuda' ? '<div class="campo">¿A quién le pagamos?' + chips('deuda', M.deudas.map(x => [x.id, x.nombre, 'le debemos ' + pesos(M.statsDeuda(x).falta)]), d.deuda) + (M.deudas.length ? '' : '<p class="nota">No hay deudas anotadas. Anótala primero en Pedidos → A quién le debemos.</p>') + '</div>' : ''))
           + '<div class="campo">Concepto' + chips('cat', conceptos.map(x => [x, x]), d.cat) + '</div>'
           + (d.tipo === 'out' && d.para ? '<div class="campo">¿A quién se le pagó?' + (d.para === 'pedido' && !ed ? '' : ' <small class="nota">opcional</small>') + chips('a', aQuienes().map(x => [x, x]), d.a) + '<input id="r-a" maxlength="40" placeholder="Otro nombre (herrero, fletero, tienda…)" value="' + esc(aQuienes().includes(d.a) ? '' : d.a) + '">'
@@ -2358,6 +2365,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
         const esd = $('#r-esd', h); if (esd) esd.onclick = () => { Object.assign(d, { para: 'deuda', deuda: dA[0].id, pedido: '', cat: 'Pago de deuda' }); if (!N.num(d.monto)) d.monto = String(dA[1].falta); pintar(); };
         $$('[data-k]', h).forEach(g => g.onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; const k = g.dataset.k, v = b.dataset.v;
           if (k === 'pdq') { d.fondo = v === 'pd:__nuevo' ? 'pd:' : v; if (v !== 'pd:__nuevo') d.nuevoPrest = ''; }
+          else if (k === 'pedido' && v === '__cerr') d.verCerr = !d.verCerr;
           else if (k === 'deuda' && v === '__nuevo') { d.deuda = ''; d.nuevoPrest = d.nuevoPrest || ' '; }
           else { d[k] = v; if (k === 'origen' || k === 'para') { d.cat = ''; if (v !== 'pedido' && k === 'origen') d.pedido = ''; } if (k === 'pedido' && d.tipo === 'in') d.cat = ''; }
           pintar(); const np = $('#r-np', h); if (np) { np.value = d.nuevoPrest.trim(); np.focus(); } });

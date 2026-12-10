@@ -125,6 +125,7 @@
     M.resumen = deHoy => resumen(M, deHoy);
     M.noCuadra = () => noCuadra(M);
     M.socio = (foco, ahora) => socio(M, foco, ahora);
+    M.produccion = () => produccion(M);
     M.nomPedido = nomP;
     return M;
   }
@@ -253,6 +254,31 @@
   }
 
   // ---------- el socio: qué sigue (en orden), cosas raras y consejos ----------
+  // ---------- producción (lo que hace Superkass): placa → corte a la medida · herrero → base lista → armado ----------
+  // pedidos/<id>/pasos/{corte,herrero} = fecha en que se hizo (además de placa/base/armado de siempre); pedidos/<id>/prodPos/<k> = pospuesto hasta esa fecha
+  const PROD = [['placa', 'Conseguir la placa', -10, []], ['corte', 'Mandar a cortar la piedra a la medida', -8, ['placa']], ['herrero', 'Mandar a hacer la base con el herrero', -8, []], ['base', 'Recibir la base terminada', -3, ['herrero']], ['armado', 'Armar la mesa', -2, ['corte', 'base']]];
+  function produccion(M) {
+    const hoy = M.hoy, l = [];
+    M.pedidos.filter(p => !p.cerrado && !(p.pasos || {}).entregado).forEach(p => {
+      const s = M.statsPedido(p), P = p.pasos || {}, pos = p.prodPos || {}, h = k => s.pasos.find(x => x.k === k);
+      const hecho = { placa: h('placa').done, corte: !!P.corte, herrero: !!P.herrero || h('base').done, base: h('base').done, armado: !!P.armado };
+      const fecha = { placa: h('placa').fecha, corte: P.corte || '', herrero: P.herrero || h('base').fecha, base: h('base').fecha, armado: P.armado || '' };
+      const pasos = PROD.map(([k, n, off, antes]) => {
+        const vence = p.entrega ? (mas(p.entrega, off) < hoy ? hoy : mas(p.entrega, off)) : hoy, pospuesto = pos[k] && pos[k] > hoy ? pos[k] : '';
+        return { k, n, done: hecho[k], fecha: fecha[k], listo: !hecho[k] && antes.every(a => hecho[a]), espera: antes.filter(a => !hecho[a]).map(a => PROD.find(x => x[0] === a)[1]), vence, dias: entre(hoy, vence), pospuesto, atrasado: !!p.entrega && mas(p.entrega, off) < hoy };
+      });
+      const hechos = pasos.filter(x => x.done).length;
+      if (hechos === PROD.length) return; // ya está armada: le toca a Zury entregar
+      const ahora = pasos.filter(x => x.listo && !x.pospuesto).sort((a, b) => a.vence.localeCompare(b.vence));
+      l.push({ p, s, nombre: M.nomPedido(p), pasos, hechos, total: PROD.length, ahora, pospuestos: pasos.filter(x => x.listo && x.pospuesto),
+        sinAnticipo: !!(s.precio && s.ent < s.antAc && !(p.anticipoCuando === 'base')), diasEntrega: s.diasEntrega });
+    });
+    const tareas = []; l.forEach(x => x.ahora.forEach(t => tareas.push(Object.assign({ ped: x }, t))));
+    tareas.sort((a, b) => a.vence.localeCompare(b.vence) || (a.ped.diasEntrega == null ? 999 : a.ped.diasEntrega) - (b.ped.diasEntrega == null ? 999 : b.ped.diasEntrega));
+    l.sort((a, b) => (a.ahora[0] ? a.ahora[0].vence : '9999').localeCompare(b.ahora[0] ? b.ahora[0].vence : '9999'));
+    return { pedidos: l, tareas, hoyN: tareas.filter(t => t.dias <= 0).length };
+  }
+
   const AREAS = [['cobrar', 'Cobrar'], ['entregar', 'Entregar'], ['producir', 'Producir'], ['vender', 'Vender'], ['cuentas', 'Ordenar cuentas']];
   function socio(M, foco, ahora) {
     const hoy = M.hoy, T = totales(M), raros = noCuadra(M), ag = agenda(M).filter(a => !a.hecho && a.dias <= 3), pasos = [];
@@ -288,7 +314,7 @@
     return { pasos: lista, raros, consejos: c, T, cuadre: cu || null, cuadroHoy: !!(cuHoy && cu.banco === cu.sistema) };
   }
 
-  const N = { AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
+  const N = { PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.DKAS_N = N;
 })(this);
 
@@ -781,7 +807,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const alcanza = s => (X.piezas() || []).map(p => ({ et: K.etiqueta(p), a: p.forma === 'red' ? num(p.d) * num(p.d) : num(p.w) * num(p.h), n: cuantas(s, { forma: p.forma === 'red' ? 'red' : 'rect', d: p.d, w: p.w, h: p.h }) })).filter(x => x.n > 0);
 
     // ---------- dibujo de una piedra con sus piezas (SVG) ----------
-    const tono = c => { const k = catDe(c); if (k) return [k[2], k[3], k[0]]; c = sinAc(c); return /negr|black|nero|dark negra/.test(c) ? ['#2a2a2c', '#f2f2f2'] : /grey|gris|gray/.test(c) ? ['#6e6f73', '#fff'] : /blanc|white|statuar|calacat|carrara|taj/.test(c) ? ['#ecebe7', '#111'] : ['#b9b2a6', '#111']; };
+    const tono = c => { const k = catDe(c); if (k) return [k[2], k[3], k[0]]; c = sinAc(c); return /negr|black|nero|dark negra/.test(c) ? ['#2a2a2c', '#f2f2f2'] : /grey|gris|gray/.test(c) ? ['#6e6f73', '#fff'] : /blanc|white|statuar|calacat|carrara|taj/.test(c) ? ['#ecebe7', '#111'] : /caf|brown|marr|chocol/.test(c) ? ['#6f5240', '#fff'] : ['#b9b2a6', '#111']; };
     function dibujo(s, r, op) {
       op = op || {}; const W = num(s.w), H = num(s.h), [bg, fg, cid] = tono(s.piedra), fs = Math.max(5, Math.min(W, H) / 9), pid = 'pt' + Math.random().toString(36).slice(2, 8);
       // piedra del catálogo: se pinta con su foto (textura real); si no, con su tono
@@ -1631,7 +1657,51 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       if (/^piedras\/s=/.test(h)) { const s = pieza(h.slice(10)); return s ? detalle(s) : inicio(); }
       inicio();
     }
-    return { avisoPedido, medComunes, altoDe, cm, alertasHTML, enlazarAlertas, ruta, aplicarPrecios, seccionPedido, enlazarPedido, stockAlta, agregar, cortar, pieza, buscar, reqsPedido, disponibles };
+    // ---------- dibujo de ejemplo de la mesa de un pedido (cuando no hay foto ni render): textura real de la piedra + forma de la base ----------
+    async function dibujoMesa(p) {
+      const pz = (p.piezas || [])[0], redonda = pz ? !(num(pz.w) && num(pz.h)) : p.forma === 'Redonda';
+      const L = pz ? (redonda ? num(pz.d) : num(pz.w)) : num(p.largo), A0 = pz ? (redonda ? num(pz.d) : num(pz.h)) : (redonda ? num(p.largo) : num(p.ancho));
+      const alto = (pz ? num(pz.a) : num(p.altura)) || 75, piedra = (pz && pz.piedra) || (p.color === 'Otra' ? p.colorOtra : p.color) || '', base = (p.base === 'Otra' ? p.baseOtra : p.base) || 'Patas rectas';
+      const [bg, , cid] = tono(piedra), tex = cid ? await carga('img/piedras/' + cid + '.jpg') : null, logo = await carga('img/dkas-oscuro.png');
+      const cv = document.createElement('canvas'), c = cv.getContext('2d'), Wc = 1000, Hc = 760, F = '"Segoe UI",-apple-system,system-ui,Arial,sans-serif';
+      cv.width = Wc; cv.height = Hc;
+      const g = c.createLinearGradient(0, 0, 0, Hc); g.addColorStop(0, '#f4f2ee'); g.addColorStop(1, '#e2ded6'); c.fillStyle = g; c.fillRect(0, 0, Wc, Hc);
+      // tamaño en pantalla: lo largo ocupa hasta 640 px; la profundidad se ve achatada (vista 3/4)
+      const Lr = L || 160, Ar = A0 || (redonda ? Lr : 90), k = Math.min(640 / Math.max(Lr, Ar * 1.2), 3.2), w = Lr * k, d = Ar * k * 0.36, esp = 16, patas = Math.min(alto, 110) * 3.4;
+      const cx = Wc / 2, ty = 300 - patas * 0.25, x0 = cx - w / 2;
+      const pb = /blanc/i.test(p.pintura || '') ? '#e9e7e2' : /dorad|oro|lat[oó]n/i.test(p.pintura || '') ? '#b8934a' : /greige|gris/i.test(p.pintura || '') ? '#8d877d' : '#1d1d1f';
+      const yPiso = ty + d + esp + patas;
+      // sombra en el piso
+      c.fillStyle = 'rgba(0,0,0,.13)'; c.beginPath(); c.ellipse(cx, yPiso + 6, w * 0.52, d * 0.55 + 14, 0, 0, 7); c.fill();
+      // base
+      c.fillStyle = pb; c.strokeStyle = pb; c.lineCap = 'round';
+      const pata = (x1, y1, x2, y2, g2) => { c.lineWidth = g2 || 12; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+      const yb = ty + d / 2 + esp, inX = Math.min(w * 0.12, 70), b = sinAc(base);
+      if (/pedestal central|circular|arana/.test(b) && !/doble/.test(b)) { pata(cx, yb, cx, yPiso - 6, 34); c.beginPath(); c.ellipse(cx, yPiso - 4, Math.min(w * 0.28, 150), 16, 0, 0, 7); c.fill(); }
+      else if (/doble/.test(b)) [cx - w * 0.28, cx + w * 0.28].forEach(x => { pata(x, yb, x, yPiso - 6, 28); c.beginPath(); c.ellipse(x, yPiso - 4, 70, 12, 0, 0, 7); c.fill(); });
+      else if (/en x/.test(b)) [[x0 + inX, x0 + w * 0.4], [x0 + w - inX, x0 + w * 0.6]].forEach(([xa, xb]) => { pata(xa, yb, xb, yPiso, 12); pata(xb, yb, xa, yPiso, 12); });
+      else if (/en u/.test(b)) [x0 + inX, x0 + w - inX].forEach(x => { c.lineWidth = 12; c.beginPath(); c.moveTo(x - 18, yb); c.lineTo(x - 18, yPiso); c.lineTo(x + 18, yPiso); c.lineTo(x + 18, yb); c.stroke(); });
+      else if (/inclin/.test(b)) [[x0 + inX + 30, x0 + inX - 10], [x0 + w - inX - 30, x0 + w - inX + 10]].forEach(([xa, xb]) => pata(xa, yb, xb, yPiso, 13));
+      else if (/geometr/.test(b)) { c.lineWidth = 10; c.beginPath(); c.moveTo(cx - w * 0.3, yb); c.lineTo(cx, yPiso); c.lineTo(cx + w * 0.3, yb); c.moveTo(cx - w * 0.3, yPiso); c.lineTo(cx, yb); c.lineTo(cx + w * 0.3, yPiso); c.stroke(); }
+      else [[x0 + inX, yPiso], [x0 + w - inX, yPiso], [x0 + inX + 26, yPiso - d * 0.6], [x0 + w - inX - 26, yPiso - d * 0.6]].forEach(([x, y]) => pata(x, yb, x, y, 13));
+      // cubierta: cara de arriba con la textura y canto
+      const cara = () => { c.beginPath(); if (redonda) c.ellipse(cx, ty + d / 2, w / 2, d / 2 + (Ar === Lr ? 0 : 0), 0, 0, 7); else { const r = 10; c.moveTo(x0 + w * 0.06 + r, ty); c.lineTo(x0 + w * 0.94 - r, ty); c.quadraticCurveTo(x0 + w * 0.94, ty, x0 + w * 0.94 + 2, ty + 3); c.lineTo(x0 + w, ty + d - 3); c.quadraticCurveTo(x0 + w, ty + d, x0 + w - r, ty + d); c.lineTo(x0 + r, ty + d); c.quadraticCurveTo(x0, ty + d, x0, ty + d - 3); c.lineTo(x0 + w * 0.06 - 2, ty + 3); c.quadraticCurveTo(x0 + w * 0.06, ty, x0 + w * 0.06 + r, ty); } c.closePath(); };
+      c.save(); c.translate(0, esp); cara(); c.fillStyle = 'rgba(0,0,0,.55)'; c.fill(); c.restore();
+      c.save(); c.translate(0, esp * 0.5); cara(); c.fillStyle = bg; c.fill(); c.fillStyle = 'rgba(0,0,0,.28)'; c.fill(); c.restore();
+      c.save(); cara(); c.clip(); c.fillStyle = bg; c.fillRect(x0, ty, w, d); if (tex) { const s = Math.max(w / tex.width, d * 2.4 / tex.height); c.drawImage(tex, cx - tex.width * s / 2, ty + d / 2 - tex.height * s / 2, tex.width * s, tex.height * s); }
+      const brillo = c.createLinearGradient(x0, ty, x0 + w, ty + d); brillo.addColorStop(0, 'rgba(255,255,255,.28)'); brillo.addColorStop(.5, 'rgba(255,255,255,0)'); brillo.addColorStop(1, 'rgba(0,0,0,.12)'); c.fillStyle = brillo; c.fillRect(x0, ty, w, d); c.restore();
+      // textos
+      c.textBaseline = 'alphabetic'; c.fillStyle = '#111'; c.font = '700 34px ' + F; c.fillText(X.M().nomPedido(p), 44, 70);
+      c.font = '500 24px ' + F; c.fillStyle = '#444';
+      const med = redonda ? 'Ø ' + (L || '?') + ' cm' : (L || '?') + ' × ' + (A0 || '?') + ' cm';
+      c.fillText(med + ' · ' + alto + ' cm de alto' + ((p.piezas || []).length > 1 ? ' · (mesa 1 de ' + p.piezas.length + ')' : ''), 44, 108);
+      const ln = [['Piedra', piedra || 'pendiente'], ['Base', base + (p.pintura ? ' · ' + p.pintura : '')], ['Canto', (p.canto === 'Otro' ? p.cantoOtro : p.canto) || '—']];
+      ln.forEach(([a, v], i) => { c.font = '600 22px ' + F; c.fillStyle = '#777'; c.fillText(a, 44, Hc - 120 + i * 32); c.font = '700 22px ' + F; c.fillStyle = '#111'; c.fillText(String(v).slice(0, 60), 140, Hc - 120 + i * 32); });
+      c.font = 'italic 500 18px ' + F; c.fillStyle = '#8a8378'; c.textAlign = 'right'; c.fillText('Dibujo de ejemplo hecho por el sistema · no es foto real', Wc - 40, Hc - 30); c.textAlign = 'left';
+      if (logo) { const lw = 130, lh = lw * logo.height / logo.width; c.drawImage(logo, Wc - lw - 40, 36, lw, lh); }
+      return cv;
+    }
+    return { dibujoMesa, foto, achicar, avisoPedido, medComunes, altoDe, cm, alertasHTML, enlazarAlertas, ruta, aplicarPrecios, seccionPedido, enlazarPedido, stockAlta, agregar, cortar, pieza, buscar, reqsPedido, disponibles };
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1752,6 +1822,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     if (h === 'pedidos/fechas') return fechas();
     if (h === 'manana') return manana();
     if (h === 'agenda') return agendaVista();
+    if (h === 'produccion') return produccionVista();
     if (h === 'pedidos/deudas') return pedidos('deudas');
     if (h === 'pedidos/solicitudes') return solicitudes();
     if (h === 'pedidos/sobrantes' || h === 'sobrantes') { location.replace('#piedras'); return; }
@@ -1784,17 +1855,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   // ================= DASHBOARD: el socio =================
   const focoHoy = () => { const f = (M.bitacora || []).find(x => x.accion === 'Prioridad del día' && x.dia === hoy()); return f ? f.valor : ''; };
   function inicio() {
-    const foco = focoHoy(), S = M.socio(foco, new Date().getHours()), T = S.T, P = S.pasos, sem = M.agenda().filter(a => a.grupo === 'semana' && !a.hecho);
+    const foco = focoHoy(), S = M.socio(foco, new Date().getHours()), T = S.T, P = S.pasos.filter(p => p.area !== 'producir'), prod = esProd(), sem = M.agenda().filter(a => a.grupo === 'semana' && !a.hecho);
     const h0 = new Date().getHours(), saludo = (h0 < 12 ? 'Buenos días' : h0 < 19 ? 'Buenas tardes' : 'Buenas noches') + ', ' + esc((me.nombre || '').split(' ')[0]);
     const urg = P.filter(p => p.nivel === 'urgente').length, focoN = (N.AREAS.find(a => a[0] === foco) || [])[1];
     const paso = (p, i) => '<li class="n-' + p.nivel + '"><button class="paso" data-paso="' + i + '"><i>' + (i + 1) + '</i><span><b>' + esc(p.titulo) + '</b><small>' + esc(p.porque) + '</small></span>' + (p.manual ? '' : '<em>›</em>') + '</button>' + (p.manual ? '<button class="chk" data-ag="' + esc(p.manual) + '" aria-label="Marcar hecha"></button>' : '') + '</li>';
     const sig = P[0];
     main.innerHTML = tit(saludo, fC(hoy()), '<button class="b chico" id="x-todo">Exportar</button>')
+      + (prod ? produccionGrande() + '<h2 class="pr-tit">Lo demás del negocio</h2>' : '')
       + preguntaHTML()
       + '<section class="rapido"><a class="r-cot" href="#piedras/cliente"><b>💲</b><span>Cotizar a un cliente</span></a><button class="r-din" id="r-din"><b>＋</b><span>Registrar dinero</span></button><button class="r-ped" id="r-ped"><b>＋</b><span>Nuevo pedido</span></button><a class="r-pla" href="#piedras/planes"><b>🧩</b><span>Planear placas</span></a></section>'
       + '<a class="mn-link" href="#manana"><b>📋</b><span>' + (new Date().getHours() < 14 ? '¿Qué hago hoy?' : '¿Qué hago mañana?') + '</span><i>›</i></a>' + sinFechaHTML()
       + '<section class="socio">'
-        + '<div class="socio-t"><span class="socio-ic">◆</span><div><b>Tu socio</b><small>' + (P.length ? (urg ? urg + ' urgente' + (urg > 1 ? 's' : '') + ' · ' : '') + P.length + ' pendiente' + (P.length > 1 ? 's' : '') : 'Todo en orden') + (S.raros.length ? ' · ' + S.raros.length + ' cosa' + (S.raros.length > 1 ? 's' : '') + ' rara' + (S.raros.length > 1 ? 's' : '') : '') + '</small></div></div>'
+        + '<div class="socio-t"><span class="socio-ic">◆</span><div><b>' + (prod ? 'Lo de Zury · cobrar, vender, cuentas' : 'Tus prioridades · cobrar, vender, cuentas') + '</b><small>' + (P.length ? (urg ? urg + ' urgente' + (urg > 1 ? 's' : '') + ' · ' : '') + P.length + ' pendiente' + (P.length > 1 ? 's' : '') : 'Todo en orden') + (S.raros.length ? ' · ' + S.raros.length + ' cosa' + (S.raros.length > 1 ? 's' : '') + ' rara' + (S.raros.length > 1 ? 's' : '') : '') + '</small></div></div>'
         + (foco ? '<p class="foco">Hoy nos enfocamos en <b>' + esc(focoN) + '</b> <button class="lnk" id="foco-c">cambiar</button></p>'
           : '<div class="preg"><b>¿Qué prioridad tenemos hoy?</b><div class="chips" id="focos">' + N.AREAS.map(([k, t]) => '<button data-foco="' + k + '">' + t + '</button>').join('') + '</div></div>')
         + (sig ? '<div class="sig n-' + sig.nivel + '"><small>Siguiente paso</small><b>' + esc(sig.titulo) + '</b><p>' + esc(sig.porque) + '</p><button class="b verde" data-paso="0">' + (sig.accion === 'cuadre' ? 'Cuadrar ahora' : sig.manual ? 'Ver' : 'Hacerlo ahora') + ' →</button></div>'
@@ -1803,6 +1875,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
         + (P.length > 6 ? plegable('Ver los otros ' + (P.length - 6), '', '<ol class="cola">' + P.slice(6).map((p, i) => paso(p, i + 6)).join('') + '</ol>') : '')
         + '<div class="socio-b"><button class="b chico" id="ag-n">＋ Pendiente</button><a class="lnk" href="#agenda">Agenda completa ›</a></div>'
       + '</section>'
+      + (prod ? '' : produccionChica())
       + avisoPush()
       + '<section class="kpis">' + kpi('Dinero hoy', pesos(T.caja), T.caja < 0 ? 'r' : '', Object.entries(T.porQuien).filter(([, v]) => v).map(([q, v]) => esc(q) + ' ' + pesos(v)).join(' · '), '#dinero', 'hero')
         + kpi('Nos deben', pesos(T.porCobrar), 'v', '', '#pedidos') + kpi('Debemos', T.sinDeudas ? 'Sin anotar' : pesos(T.debemos), T.sinDeudas ? 'a' : 'r', '', '#pedidos/deudas')
@@ -1818,7 +1891,118 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     enlazarPregunta();
     $$('[data-foco]').forEach(b => b.onclick = () => ponerFoco(b.dataset.foco));
     if ($('#foco-c')) $('#foco-c').onclick = () => hoja('Prioridad de hoy', '<p class="nota">¿En qué nos enfocamos hoy? Lo de esa área sube al principio de la lista.</p><div class="chips grandes">' + N.AREAS.map(([k, t]) => '<button data-foco2="' + k + '"' + (k === foco ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div>', h => { $$('[data-foco2]', h).forEach(b => b.onclick = () => { cerrarHoja(); ponerFoco(b.dataset.foco2); }); });
-    enlazarAgenda(); enlazarNC(); enlazarPush();
+    enlazarAgenda(); enlazarNC(); enlazarPush(); enlazarProd();
+  }
+  // ================= PRODUCCIÓN: el trabajo de Superkass (mandar a cortar piedras, herreros, armar) =================
+  // Roles: quien está en PRODUCCION ve su producción en grande en el Dashboard; Zury (y los demás) la ven en chico. Mismos datos.
+  const PRODUCCION = ['superkass55@gmail.com'];
+  const esProd = () => !!me && PRODUCCION.includes(String(me.email || '').toLowerCase());
+  const prodSemana = () => { const lunes = new Date(); lunes.setHours(0, 0, 0, 0); lunes.setDate(lunes.getDate() - ((lunes.getDay() + 6) % 7)); return M.bitacora.filter(x => x.accion === 'Producción' && (x.creado || 0) >= +lunes); };
+  const prodRacha = () => { const dias = new Set(M.bitacora.filter(x => x.accion === 'Producción' && x.creado).map(x => N.ymd(new Date(x.creado)))); let n = 0, d = hoy(); if (!dias.has(d)) d = N.mas(d, -1); while (dias.has(d)) { n++; d = N.mas(d, -1); } return n; };
+  function medidasDe(p) {
+    if ((p.piezas || []).length) return p.piezas.map(x => mesaTxt(x));
+    const med = p.forma === 'Redonda' ? (num(p.largo) ? 'Ø ' + num(p.largo) + ' cm' : '') : (num(p.largo) ? num(p.largo) + ' × ' + num(p.ancho) + ' cm' : '');
+    return [[num(p.cantidad) > 1 ? num(p.cantidad) + ' mesas' : '', otra(p.tipo, p.tipoOtra), p.forma ? p.forma.toLowerCase() : '', med || 'medida pendiente', num(p.altura) ? num(p.altura) + ' cm de alto' : ''].filter(Boolean).join(' · ')];
+  }
+  // lo que tiene que saber para hacer ese paso, en renglones grandes
+  function queNecesita(k, p) {
+    const pz = v => vacio(v) ? '<span class="a">pendiente</span>' : esc(v), piedra = otra(p.color, p.colorOtra) || ((p.piezas || [])[0] || {}).piedra;
+    const cub = [['Piedra', pz(piedra)], ['Medidas', medidasDe(p).map(esc).join('<br>')], ['Espesor', num(p.espesor) ? num(p.espesor) + ' mm' : pz('')], ['Canto', pz(otra(p.canto, p.cantoOtro))], ['Acabado', pz(p.acabado)]].concat(p.obsCubierta ? [['Ojo', esc(p.obsCubierta)]] : []);
+    const base = [['Diseño de base', pz(otra(p.base, p.baseOtra))], ['Altura', (p.piezas || []).length ? p.piezas.map(x => num(x.a) ? num(x.a) + ' cm' : '—').join(' · ') : num(p.altura) ? num(p.altura) + ' cm' : pz('')], ['Para la cubierta de', medidasDe(p).map(esc).join('<br>')], ['Pintura', pz([p.pintura, p.pacabado, p.ptipo].filter(Boolean).join(' · '))], ['Niveladores', pz(p.niveladores)], ['Placas de montaje', pz(p.placasm)]].concat(p.obsBase ? [['Ojo', esc(p.obsBase)]] : []);
+    const l = k === 'placa' ? [['Piedra', pz(piedra)], ['Marca / proveedor', pz(p.marca)], ['Para', medidasDe(p).map(esc).join('<br>')], ['Espesor', num(p.espesor) ? num(p.espesor) + ' mm' : '12 mm']] : k === 'corte' ? cub : k === 'herrero' || k === 'base' ? base : cub.slice(0, 2).concat(base.slice(0, 1));
+    return '<dl class="pr-dl">' + l.map(([a, b]) => '<dt>' + a + '</dt><dd>' + b + '</dd>').join('') + '</dl>';
+  }
+  const ICO = { placa: '🪨', corte: '📐', herrero: '🔩', base: '🛠', armado: '✅' };
+  const cuando = t => t.atrasado ? '<span class="r">Atrasado</span>' : t.dias <= 0 ? 'Para hoy' : 'Para el ' + fC(t.vence) + ' (' + enDias(t.dias) + ')';
+  function tarjetaProd(x) {
+    const p = x.p;
+    return '<article class="pr-ped' + (x.diasEntrega != null && x.diasEntrega < 0 ? ' tarde' : '') + '"><header><a href="#p=' + esc(p.id) + '"><b>' + esc(x.nombre) + '</b></a>'
+      + '<small>' + (p.entrega ? 'Se entrega el ' + fC(p.entrega) + ' · ' + (x.diasEntrega < 0 ? '<span class="r">ya pasó la fecha (' + enDias(x.diasEntrega) + ')</span>' : enDias(x.diasEntrega)) : '<span class="a">sin fecha de entrega</span>') + '</small></header>'
+      + prog(x.hechos, x.total, x.hechos === x.total) + '<p class="pr-cuenta">' + x.hechos + ' de ' + x.total + ' pasos listos</p>'
+      + (x.sinAnticipo ? '<p class="aviso a">Ojo: el cliente todavía no completa el 50% de anticipo. Pregúntale a Zury antes de gastar.</p>' : '')
+      + '<ol class="pr-pasos">' + x.pasos.map(t => '<li class="' + (t.done ? 'si' : t.listo ? (t.pospuesto ? 'pos' : 'ya') : 'no') + '"><i>' + (t.done ? '✓' : ICO[t.k]) + '</i><div><b>' + esc(t.n) + '</b><small>'
+        + (t.done ? 'Hecho' + (t.fecha ? ' el ' + fC(t.fecha) : '') : t.pospuesto ? 'Pospuesto al ' + fC(t.pospuesto) : t.listo ? cuando(t) : 'Primero: ' + esc(t.espera.join(' y ').toLowerCase())) + '</small>'
+        + (t.listo ? queNecesita(t.k, p) + '<div class="pr-b"><button class="b verde" data-pr-si="' + esc(p.id) + '" data-k="' + t.k + '">✓ Ya lo hice</button><button class="b" data-pr-pos="' + esc(p.id) + '" data-k="' + t.k + '">' + (t.pospuesto ? 'Cambiar fecha' : 'Posponer') + '</button></div>' : '')
+        + (t.done && (p.pasos || {})[t.k] ? '<button class="lnk" data-pr-no="' + esc(p.id) + '" data-k="' + t.k + '">deshacer</button>' : '') + '</div></li>').join('') + '</ol>'
+      + fotosHTML(p) + costosHTML(p, x.s)
+      + plegable('Todos los detalles del pedido', '', specsHTML(p, M.cli(p.cliente) || {}) + (p.notas ? '<h3>Notas</h3><p class="notas">' + esc(p.notas) + '</p>' : '')) + '</article>';
+  }
+  // fotos de la mesa (foto real o render) en piedra/fotos/pf-<pedido>-<id>; si no hay, el sistema dibuja un ejemplo
+  const fotosDe = p => Object.keys(p.fotos || {}).sort((a, b) => ((p.fotos[a] || {}).creado || 0) - ((p.fotos[b] || {}).creado || 0));
+  function fotosHTML(p) {
+    const l = fotosDe(p);
+    return '<section class="pr-fotos"><h3>' + (l.length ? 'Fotos de la mesa (' + l.length + ')' : 'Así va a quedar (dibujo de ejemplo)') + '</h3><div class="pr-galeria">' + (l.length ? l.map(fid => '<figure><img data-pf="' + esc('pf-' + p.id + '-' + fid) + '" alt="Foto de la mesa"><button class="pr-x" data-pf-borra="' + esc(p.id) + '" data-fid="' + esc(fid) + '" aria-label="Quitar foto">×</button></figure>').join('') : '<figure class="dib"><img data-dibujo="' + esc(p.id) + '" alt="Dibujo de ejemplo"></figure>') + '</div>'
+      + '<label class="b pr-subir">📷 ' + (l.length ? 'Agregar otra foto o render' : 'Subir foto o render de la mesa') + '<input type="file" accept="image/*" data-pf-sube="' + esc(p.id) + '" hidden></label></section>';
+  }
+  // costos de todo: lo calculado (editable) contra lo que ya se gastó
+  function costosHTML(p, s) {
+    const co = p.costos || {}, tot = N.COST.reduce((a, [k]) => a + num(co[k]), 0);
+    return plegable('💰 Costos de esta mesa', tot ? pesos(tot) + ' · gastado ' + pesos(s.salMesa) : 'sin costos', '<p class="nota">Lo que cuesta cada cosa. Cámbialo si el precio es otro y toca Guardar.</p><div class="pr-costos">'
+      + N.COST.map(([k, n]) => '<label><span>' + esc(n) + (s.real[k] ? '<small>ya se gastó ' + pesos(s.real[k]) + '</small>' : '') + '</span><input inputmode="decimal" data-co="' + k + '" value="' + (vacio(co[k]) ? '' : num(co[k])) + '" placeholder="$0"></label>').join('')
+      + '</div><p class="pr-tot">Total: <b data-co-tot>' + pesos(tot) + '</b> · ya se gastó ' + pesos(s.salMesa) + (s.precio ? ' · se vendió en ' + pesos(s.precio) : '') + '</p><button class="b negro grande" data-co-ok="' + esc(p.id) + '">Guardar costos</button>', false, 'pr-co');
+  }
+  async function pintarFotos() {
+    for (const im of $$('img[data-pf]')) { const d = await PZ.foto(im.dataset.pf); if (d) im.src = d; else im.closest('figure').classList.add('sin'); }
+    for (const im of $$('img[data-dibujo]')) { const p = M.ped(im.dataset.dibujo); if (!p) continue; try { im.src = (await PZ.dibujoMesa(p)).toDataURL('image/jpeg', 0.85); } catch (e) {} }
+  }
+  function produccionGrande() {
+    const R = M.produccion(), t = R.tareas[0], sem = prodSemana().length, racha = prodRacha(), nombre1 = esc((me.nombre || '').split(' ')[0]);
+    const total = R.pedidos.reduce((a, x) => a + x.total, 0), hechos = R.pedidos.reduce((a, x) => a + x.hechos, 0);
+    const animo = !R.tareas.length ? 'Todo lo de producción está al día. Excelente trabajo.' : R.hoyN ? 'Hoy hay ' + R.hoyN + ' cosa' + (R.hoyN > 1 ? 's' : '') + ' por mandar. Vamos una por una.' : 'Nada urgente hoy. Si adelantas algo, las mesas salen antes.';
+    return '<section class="pr-hero"><small>Tu trabajo · Producción</small><h2>' + animo + '</h2>'
+        + '<div class="pr-stats"><div><b>' + R.hoyN + '</b><span>para hoy</span></div><div><b>' + R.pedidos.length + '</b><span>mesas en producción</span></div><div><b>' + sem + '</b><span>hechas esta semana</span></div><div><b>' + racha + '</b><span>' + (racha === 1 ? 'día seguido' : 'días seguidos') + '</span></div></div>'
+        + (total ? prog(hechos, total, true) + '<p class="pr-cuenta">Producción general: ' + hechos + ' de ' + total + ' pasos (' + Math.round(hechos / total * 100) + '%)</p>' : '') + '</section>'
+      + (t ? '<section class="pr-ahora"><small>Lo siguiente · ' + cuando(t) + '</small><h2>' + ICO[t.k] + ' ' + esc(t.n) + '</h2><p class="pr-de">' + esc(t.ped.nombre) + (t.ped.p.entrega ? ' · se entrega el ' + fC(t.ped.p.entrega) : '') + '</p>'
+        + queNecesita(t.k, t.ped.p) + '<p class="preg-q">¿Ya lo hiciste?</p><div class="preg-b"><button class="b verde grande" data-pr-si="' + esc(t.ped.p.id) + '" data-k="' + t.k + '">✓ Sí, ya lo hice</button><button class="b grande" data-pr-pos="' + esc(t.ped.p.id) + '" data-k="' + t.k + '">Posponer</button></div>'
+        + (R.tareas.length > 1 ? '<p class="nota">Después de esta te quedan ' + (R.tareas.length - 1) + '.</p>' : '') + '</section>' : '')
+      + '<h2 class="pr-tit">Tus mesas en producción, ' + nombre1 + '</h2>' + (R.pedidos.length ? R.pedidos.map(tarjetaProd).join('') : vacioTxt('No hay mesas en producción.'));
+  }
+  function produccionChica() {
+    const R = M.produccion(); if (!R.pedidos.length) return '';
+    return '<section class="caja pr-chica"><div class="caja-t"><h2>Producción · Superkass</h2><span class="sub">' + (R.hoyN ? R.hoyN + ' para hoy' : 'al día') + ' · ' + prodSemana().length + ' hechas esta semana</span></div>'
+      + '<ul>' + R.tareas.slice(0, 6).map(t => '<li><a href="#p=' + esc(t.ped.p.id) + '"><span>' + ICO[t.k] + '</span><span><b>' + esc(t.n) + '</b><small>' + esc(t.ped.nombre) + ' · ' + cuando(t) + '</small></span></a></li>').join('') + '</ul>'
+      + (R.tareas.length > 6 ? '<p class="nota">y ' + (R.tareas.length - 6) + ' más</p>' : '') + '<a class="lnk" href="#produccion">Ver su pantalla completa ›</a></section>';
+  }
+  function produccionVista() {
+    main.innerHTML = '<a class="volver" href="#inicio">← Dashboard</a>' + tit('Producción', 'Lo que se manda a cortar, a los herreros y a armar. Es lo mismo que ve Superkass.') + produccionGrande();
+    enlazarProd();
+  }
+  function enlazarProd() {
+    const R = M.produccion(), buscar = (id, k) => { const x = R.pedidos.find(y => y.p.id === id); return x && { x, t: x.pasos.find(z => z.k === k) }; };
+    $$('[data-pr-si]').forEach(b => b.onclick = async () => {
+      const r = buscar(b.dataset.prSi, b.dataset.k); if (!r) return; const p = r.x.p, P = Object.assign({}, p.pasos || {}); P[r.t.k] = hoy();
+      const n = prodSemana().length + 1;
+      await guardarYa(async () => { await A.nodoPon('dinero/pedidos/' + p.id + '/pasos', P); await A.nodoPon('dinero/pedidos/' + p.id + '/prodPos/' + r.t.k, null); await A.nodoAgrega('dinero/bitacora', { accion: 'Producción', detalle: r.t.n + ' · ' + r.x.nombre }); },
+        '¡Bien! ' + r.t.n + ' · ' + r.x.nombre + ' ✓  Llevas ' + n + ' esta semana');
+    });
+    $$('[data-pr-no]').forEach(b => b.onclick = async () => {
+      const p = M.ped(b.dataset.prNo), k = b.dataset.k, P = Object.assign({}, p.pasos || {}), n = (N.PROD.find(x => x[0] === k) || [, k])[1]; delete P[k];
+      if (!await clave('Deshacer', [['Pedido', M.nomPedido(p)], ['Paso', n]])) return;
+      await guardarYa(() => A.nodoPon('dinero/pedidos/' + p.id + '/pasos', Object.keys(P).length ? P : null), n + ': deshecho', 'Deshizo ' + n + ' · ' + M.nomPedido(p));
+    });
+    $$('[data-pf-sube]').forEach(inp => inp.onchange = async () => {
+      const f = inp.files && inp.files[0], p = M.ped(inp.dataset.pfSube); if (!f || !p) return;
+      try { const d = await PZ.achicar(f), fid = Date.now().toString(36); await guardarYa(() => A.nodoVarios({ ['piedra/fotos/pf-' + p.id + '-' + fid]: d, ['dinero/pedidos/' + p.id + '/fotos/' + fid]: { creado: Date.now(), por: me.nombre || '' } }), 'Foto guardada ✓', 'Subió una foto de la mesa · ' + M.nomPedido(p)); } catch (e) { aviso(e.message, true); }
+    });
+    $$('[data-pf-borra]').forEach(b => b.onclick = async () => {
+      const p = M.ped(b.dataset.pfBorra), fid = b.dataset.fid; if (!p) return;
+      if (!await clave('Quitar foto', [['Pedido', M.nomPedido(p)]])) return;
+      await guardarYa(() => A.nodoVarios({ ['piedra/fotos/pf-' + p.id + '-' + fid]: null, ['dinero/pedidos/' + p.id + '/fotos/' + fid]: null }), 'Foto quitada', 'Quitó una foto de la mesa · ' + M.nomPedido(p));
+    });
+    $$('.pr-co').forEach(sec => { const tot = () => { const t = $('[data-co-tot]', sec); if (t) t.textContent = pesos($$('[data-co]', sec).reduce((a, i) => a + num(i.value), 0)); }; $$('[data-co]', sec).forEach(i => i.oninput = tot); });
+    $$('[data-co-ok]').forEach(b => b.onclick = async () => {
+      const p = M.ped(b.dataset.coOk), sec = b.closest('.pr-co'); if (!p) return; const co = {}, antes = p.costos || {};
+      $$('[data-co]', sec).forEach(i => { const v = i.value.trim(); if (v !== '') co[i.dataset.co] = num(v); });
+      const cambios = N.COST.filter(([k]) => (antes[k] == null ? '' : num(antes[k])) !== (co[k] == null ? '' : co[k])).map(([k, n]) => n + ' ' + (co[k] == null ? 'sin costo' : pesos(co[k])));
+      if (!cambios.length) return aviso('No cambiaste nada.');
+      const pend = {}; Object.keys(p.pend || {}).forEach(k => { if (!(k.slice(0, 2) === 'c_' && co[k.slice(2)] != null)) pend[k] = p.pend[k]; });
+      await guardarYa(async () => { await A.nodoPon('dinero/pedidos/' + p.id + '/costos', Object.keys(co).length ? co : null); await A.nodoPon('dinero/pedidos/' + p.id + '/pend', Object.keys(pend).length ? pend : null); }, 'Costos guardados ✓', 'Costos de ' + M.nomPedido(p) + ': ' + cambios.join(', '));
+    });
+    pintarFotos();
+    $$('[data-pr-pos]').forEach(b => b.onclick = () => {
+      const r = buscar(b.dataset.prPos, b.dataset.k); if (!r) return;
+      posponer({ texto: r.t.n + ' · ' + r.x.nombre }, f => A.nodoPon('dinero/pedidos/' + r.x.p.id + '/prodPos/' + r.t.k, f));
+    });
   }
   function ponerFoco(k) { guardarYa(() => A.nodoAgrega('dinero/bitacora', { accion: 'Prioridad del día', valor: k, dia: hoy(), detalle: 'Hoy nos enfocamos en ' + ((N.AREAS.find(a => a[0] === k) || [])[1] || k) }), 'Listo: hoy nos enfocamos en ' + ((N.AREAS.find(a => a[0] === k) || [])[1] || k)); }
 
@@ -2529,13 +2713,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       $('#th-n', h).onclick = async () => { cerrarHoja(); await guardarYa(marcar, 'Hecho ✓', 'Hizo: ' + a.texto); };
     });
   }
-  function posponer(a) {
+  function posponer(a, guardar) {
     const op = [[1, 'Mañana'], [2, 'Pasado mañana'], [7, 'En una semana'], [14, 'En 2 semanas']];
     hoja('Posponer', '<p><b>' + esc(a.texto) + '</b></p><p class="nota">¿Para cuándo? Ese día te lo vuelvo a preguntar.</p><div class="chips grandes">' + op.map(([n, t]) => '<button data-pn="' + n + '">' + t + '<small>' + fC(N.mas(hoy(), n)) + '</small></button>').join('') + '</div>'
       + '<label class="campo">Otra fecha<input id="po-f" type="date" min="' + N.mas(hoy(), 1) + '"></label><button class="b negro grande" id="po-ok" disabled>Posponer</button>', h => {
       let f = ''; const ok = $('#po-ok', h), set = v => { f = v > hoy() ? v : ''; ok.disabled = !f; ok.textContent = f ? 'Posponer al ' + fC(f) : 'Posponer'; $$('[data-pn]', h).forEach(b => b.classList.toggle('on', N.mas(hoy(), +b.dataset.pn) === f)); };
       $$('[data-pn]', h).forEach(b => b.onclick = () => set(N.mas(hoy(), +b.dataset.pn))); $('#po-f', h).onchange = e => set(e.target.value);
-      ok.onclick = async () => { if (!f) return; cerrarHoja(); await guardarYa(() => A.nodoCambia('dinero/agenda/' + a.id, { fecha: f, pospuesta: (a.pospuesta || 0) + 1 }), 'Pospuesto al ' + fC(f), 'Pospuso: ' + a.texto + ' → ' + f); };
+      ok.onclick = async () => { if (!f) return; cerrarHoja(); await guardarYa(() => guardar ? guardar(f) : A.nodoCambia('dinero/agenda/' + a.id, { fecha: f, pospuesta: (a.pospuesta || 0) + 1 }), 'Pospuesto al ' + fC(f), 'Pospuso: ' + a.texto + ' → ' + f); };
     });
   }
   function tarea() {

@@ -125,6 +125,7 @@
     M.resumen = deHoy => resumen(M, deHoy);
     M.noCuadra = () => noCuadra(M);
     M.socio = (foco, ahora) => socio(M, foco, ahora);
+    M.produccion = () => produccion(M);
     M.nomPedido = nomP;
     return M;
   }
@@ -253,6 +254,31 @@
   }
 
   // ---------- el socio: qué sigue (en orden), cosas raras y consejos ----------
+  // ---------- producción (lo que hace Superkass): placa → corte a la medida · herrero → base lista → armado ----------
+  // pedidos/<id>/pasos/{corte,herrero} = fecha en que se hizo (además de placa/base/armado de siempre); pedidos/<id>/prodPos/<k> = pospuesto hasta esa fecha
+  const PROD = [['placa', 'Conseguir la placa', -10, []], ['corte', 'Mandar a cortar la piedra a la medida', -8, ['placa']], ['herrero', 'Mandar a hacer la base con el herrero', -8, []], ['base', 'Recibir la base terminada', -3, ['herrero']], ['armado', 'Armar la mesa', -2, ['corte', 'base']]];
+  function produccion(M) {
+    const hoy = M.hoy, l = [];
+    M.pedidos.filter(p => !p.cerrado && !(p.pasos || {}).entregado).forEach(p => {
+      const s = M.statsPedido(p), P = p.pasos || {}, pos = p.prodPos || {}, h = k => s.pasos.find(x => x.k === k);
+      const hecho = { placa: h('placa').done, corte: !!P.corte, herrero: !!P.herrero || h('base').done, base: h('base').done, armado: !!P.armado };
+      const fecha = { placa: h('placa').fecha, corte: P.corte || '', herrero: P.herrero || h('base').fecha, base: h('base').fecha, armado: P.armado || '' };
+      const pasos = PROD.map(([k, n, off, antes]) => {
+        const vence = p.entrega ? (mas(p.entrega, off) < hoy ? hoy : mas(p.entrega, off)) : hoy, pospuesto = pos[k] && pos[k] > hoy ? pos[k] : '';
+        return { k, n, done: hecho[k], fecha: fecha[k], listo: !hecho[k] && antes.every(a => hecho[a]), espera: antes.filter(a => !hecho[a]).map(a => PROD.find(x => x[0] === a)[1]), vence, dias: entre(hoy, vence), pospuesto, atrasado: !!p.entrega && mas(p.entrega, off) < hoy };
+      });
+      const hechos = pasos.filter(x => x.done).length;
+      if (hechos === PROD.length) return; // ya está armada: le toca a Zury entregar
+      const ahora = pasos.filter(x => x.listo && !x.pospuesto).sort((a, b) => a.vence.localeCompare(b.vence));
+      l.push({ p, s, nombre: M.nomPedido(p), pasos, hechos, total: PROD.length, ahora, pospuestos: pasos.filter(x => x.listo && x.pospuesto),
+        sinAnticipo: !!(s.precio && s.ent < s.antAc && !(p.anticipoCuando === 'base')), diasEntrega: s.diasEntrega });
+    });
+    const tareas = []; l.forEach(x => x.ahora.forEach(t => tareas.push(Object.assign({ ped: x }, t))));
+    tareas.sort((a, b) => a.vence.localeCompare(b.vence) || (a.ped.diasEntrega == null ? 999 : a.ped.diasEntrega) - (b.ped.diasEntrega == null ? 999 : b.ped.diasEntrega));
+    l.sort((a, b) => (a.ahora[0] ? a.ahora[0].vence : '9999').localeCompare(b.ahora[0] ? b.ahora[0].vence : '9999'));
+    return { pedidos: l, tareas, hoyN: tareas.filter(t => t.dias <= 0).length };
+  }
+
   const AREAS = [['cobrar', 'Cobrar'], ['entregar', 'Entregar'], ['producir', 'Producir'], ['vender', 'Vender'], ['cuentas', 'Ordenar cuentas']];
   function socio(M, foco, ahora) {
     const hoy = M.hoy, T = totales(M), raros = noCuadra(M), ag = agenda(M).filter(a => !a.hecho && a.dias <= 3), pasos = [];
@@ -288,6 +314,6 @@
     return { pasos: lista, raros, consejos: c, T, cuadre: cu || null, cuadroHoy: !!(cuHoy && cu.banco === cu.sistema) };
   }
 
-  const N = { AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
+  const N = { PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.DKAS_N = N;
 })(this);

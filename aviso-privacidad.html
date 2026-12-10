@@ -718,6 +718,31 @@ html.vb footer .bot .btn:hover{background:#f4f1ec;color:#161512}
   .at-pdd-g::-webkit-scrollbar{display:none}.at-pdd-mo{scroll-snap-align:start}
 }
 @media (prefers-reduced-motion:reduce){.at-chip i,.at-pdd-t .at-k i{animation:none}}
+
+/* ===== Nuestros proyectos (#obras): galería editorial de mesas reales + visor ===== */
+.ob-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vw,20px);grid-auto-flow:dense}
+@media (min-width:980px){.ob-g{grid-template-columns:repeat(3,minmax(0,1fr))}.ob-c.ob-xl{grid-column:span 2;grid-row:span 2}.ob-c.ob-w{grid-column:span 2}}
+.ob-c{position:relative;display:block;padding:0;border:0;margin:0;background:var(--bg3);border-radius:4px;overflow:hidden;cursor:pointer;aspect-ratio:3/4;text-align:left;color:#fff}
+.ob-c.ob-xl{aspect-ratio:3/4}.ob-c.ob-w{aspect-ratio:16/10}
+@media (max-width:979px){.ob-c.ob-xl,.ob-c.ob-w{grid-column:span 2;aspect-ratio:4/3}}
+.ob-c img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform 1.2s var(--at-e),filter .6s}
+.ob-c::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(10,9,8,.72));pointer-events:none}
+.ob-c:hover img,.ob-c:focus-visible img{transform:scale(1.045)}
+.ob-t{position:absolute;left:clamp(14px,2vw,24px);right:clamp(14px,2vw,24px);bottom:clamp(14px,2vw,22px);z-index:1;display:grid;gap:4px}
+.ob-t em{font:500 10.5px/1 var(--sans);letter-spacing:.22em;text-transform:uppercase;font-style:normal;color:rgba(255,255,255,.72)}
+.ob-t b{font:400 clamp(21px,2.2vw,30px)/1.08 var(--tit,var(--serif));letter-spacing:-.01em}.ob-xl .ob-t b{font-size:clamp(26px,3.4vw,46px)}
+.ob-t small{font-size:13px;color:rgba(255,255,255,.82);line-height:1.35}
+.ob-n{position:absolute;top:14px;right:14px;z-index:1;font:500 11px/1 var(--sans);letter-spacing:.06em;font-style:normal;background:rgba(255,255,255,.88);color:#161512;padding:7px 10px;border-radius:99px}
+.ob-pie{display:flex;justify-content:center;margin-top:clamp(24px,3vw,40px)}
+.ob-lb{width:min(1180px,96vw);max-height:94vh;padding:0;border:0;border-radius:6px;background:var(--bg);color:var(--ink);overflow:auto}
+.ob-lb::backdrop{background:rgba(12,11,10,.82);backdrop-filter:blur(4px)}
+.ob-lb-f{display:grid;gap:8px;background:#0f0e0d}.ob-lb-f img{display:block;width:100%;height:auto;max-height:78vh;object-fit:contain;margin:0 auto}
+.ob-lb-t{padding:clamp(18px,3vw,32px);display:grid;gap:6px;justify-items:start}.ob-lb-t .at-k{margin:0}
+.ob-lb-t h3{font:400 clamp(28px,3.4vw,44px)/1.05 var(--tit,var(--serif));margin:0}.ob-lb-t p{margin:0 0 12px;color:var(--mut)}
+.ob-x{position:sticky;top:10px;float:right;margin:10px 10px -54px 0;z-index:2;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#161512;font-size:26px;line-height:1;cursor:pointer}
+.ob-c[hidden]{display:none}
+.ob-t em{font-style:normal!important}
+.ob-lb-t h3{letter-spacing:-.01em!important;text-transform:none!important;color:var(--ink)!important;font-weight:400}
 </style></head><body>
 <header class="top solido" id="top"><a class="logo" href="./" aria-label="DKAS, ir al inicio"><img src="img/dkas-claro.png" alt="DKAS · Piedra, muebles y diseño"></a><nav><a class="lnk" href="cotiza.html">Cotizar</a></nav></header>
 <main class="av"><p class="et">Legal</p><h1>Aviso de <em>privacidad.</em></h1>

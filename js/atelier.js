@@ -200,6 +200,24 @@
   }
 })();
 
+// ---------- Nuestros proyectos: ver más + visor de fotos con "Quiero una así" (WhatsApp) ----------
+(function () {
+  const O = window.DKAS_OBRAS, lb = document.getElementById('ob-lb'); if (!O || !lb) return;
+  const mas = document.getElementById('ob-mas');
+  if (mas) mas.onclick = () => { document.querySelectorAll('.ob-mas').forEach(b => { b.hidden = false; b.classList.add('in', 'vis'); }); mas.parentNode.remove(); };
+  const abrir = i => {
+    const p = O[i]; if (!p) return;
+    document.getElementById('ob-lb-f').innerHTML = p.f.map(f => '<img src="' + f + '-m.jpg" srcset="' + f + '-m.jpg 960w, ' + f + '.jpg 1920w" sizes="96vw" alt="' + p.t.replace(/"/g, '') + '">').join('');
+    document.getElementById('ob-lb-e').textContent = p.e; document.getElementById('ob-lb-h').textContent = p.t; document.getElementById('ob-lb-s').textContent = p.s;
+    document.getElementById('ob-wa').href = 'https://wa.me/' + window.DKAS_OBRAS_WA + '?text=' + encodeURIComponent('Hola, vi el proyecto "' + p.t + '" en dkas.mx y quiero una mesa así.');
+    if (lb.showModal) lb.showModal(); else lb.setAttribute('open', '');
+    lb.scrollTop = 0;
+  };
+  document.querySelectorAll('[data-obra]').forEach(b => b.addEventListener('click', () => abrir(+b.dataset.obra)));
+  document.getElementById('ob-x').onclick = () => lb.close();
+  lb.addEventListener('click', e => { if (e.target === lb) lb.close(); });
+})();
+
 ;
 /* DKAS · Atelier "wow" (2026-11-18): capa de efectos sobre atelier.js.
    Portada en WebGL (las fotos se disuelven como veta de piedra, profundidad con el mouse), mesa 3D en vivo,

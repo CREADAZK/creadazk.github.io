@@ -79,6 +79,15 @@ Disallow: /panel-viejo.html
 Disallow: /admin.html
 Disallow: /prueba.html
 
+User-agent: Applebot
+Allow: /
+Disallow: /taller.html
+Disallow: /pedido.html
+Disallow: /panel-anterior.html
+Disallow: /panel-viejo.html
+Disallow: /admin.html
+Disallow: /prueba.html
+
 User-agent: Bingbot
 Allow: /
 Disallow: /taller.html
@@ -89,6 +98,51 @@ Disallow: /admin.html
 Disallow: /prueba.html
 
 User-agent: Googlebot
+Allow: /
+Disallow: /taller.html
+Disallow: /pedido.html
+Disallow: /panel-anterior.html
+Disallow: /panel-viejo.html
+Disallow: /admin.html
+Disallow: /prueba.html
+
+User-agent: Claude-User
+Allow: /
+Disallow: /taller.html
+Disallow: /pedido.html
+Disallow: /panel-anterior.html
+Disallow: /panel-viejo.html
+Disallow: /admin.html
+Disallow: /prueba.html
+
+User-agent: Perplexity-User
+Allow: /
+Disallow: /taller.html
+Disallow: /pedido.html
+Disallow: /panel-anterior.html
+Disallow: /panel-viejo.html
+Disallow: /admin.html
+Disallow: /prueba.html
+
+User-agent: DuckAssistBot
+Allow: /
+Disallow: /taller.html
+Disallow: /pedido.html
+Disallow: /panel-anterior.html
+Disallow: /panel-viejo.html
+Disallow: /admin.html
+Disallow: /prueba.html
+
+User-agent: meta-externalagent
+Allow: /
+Disallow: /taller.html
+Disallow: /pedido.html
+Disallow: /panel-anterior.html
+Disallow: /panel-viejo.html
+Disallow: /admin.html
+Disallow: /prueba.html
+
+User-agent: CCBot
 Allow: /
 Disallow: /taller.html
 Disallow: /pedido.html

@@ -531,6 +531,47 @@ const BASE = {
 };
 const r100 = n => Math.round(n / 100) * 100, up100 = n => Math.ceil(n / 100) * 100;
 
+// ---------- herreros con lista de precios fija (libreta del dueño, 2026-12-14) ----------
+// Si la base la hace un herrero de aquí, la base cuesta lo de su lista. "Otro herrero" = la fórmula de arriba (aproximado).
+// Fila: [tipo, largo máx (cm), ancho de referencia, precio, texto]. Se toma la primera fila cuyo largo alcanza la mesa.
+const TIPOS_BASE = { basica: 'Básica', exotica: 'Exótica', pedestal: 'Pedestal', expandible: 'Expandible', duo: 'Dúo (mesas de centro)', grapa: 'Grapa' };
+const HERREROS = {
+  cipriano: { nombre: 'Cipriano', lista: [
+    ['basica', 120, 90, 2500, 'Básica hasta 120×90'],
+    ['basica', 150, null, 3500, 'Básica hasta 150'],
+    ['basica', 200, 90, 4500, 'Básica hasta 200×90'],
+    ['basica', 250, 120, 5500, 'Básica hasta 250×120'],
+    ['basica', 315, 150, 7500, 'Básica hasta 315×150'],
+    ['exotica', 200, 90, 5500, 'Exótica hasta 200×90'],
+    ['exotica', 250, 120, 6500, 'Exótica hasta 250×120'],
+    ['exotica', 315, 150, 9500, 'Exótica hasta 315×150'],
+    ['pedestal', 90, null, 2500, 'Pedestal general Ø90'],
+    ['pedestal', 120, null, 3500, 'Pedestal general Ø120'],
+    ['expandible', 200, 150, 5000, 'Expandible 200×100–150'],
+    ['duo', 80, null, 3000, 'Mesas de centro dúo (80)'],
+    ['grapa', 50, 35, 800, 'Grapa 50×35'],
+    ['grapa', 60, null, 1200, 'Grapa Ø60'],
+    ['grapa', 80, 50, 1500, 'Grapa 80 / 80×50'],
+  ] },
+};
+// qué tipos de base tiene sentido ofrecer según la mesa
+function tiposBase(uso, forma) {
+  if (uso === 'comedor') return forma === 'red' ? ['pedestal', 'basica', 'exotica'] : ['basica', 'exotica', 'expandible'];
+  if (uso === 'centro') return ['grapa', 'duo', 'basica'];
+  if (uso === 'lateral') return ['grapa'];
+  return ['basica'];
+}
+// precio de la base con la lista del herrero; null si su lista no cubre esa mesa (entonces se usa la fórmula)
+function baseHerrero(herrero, uso, forma, w, h, tipo) {
+  const hr = HERREROS[herrero]; if (!hr) return null;
+  const largo = Math.max(w, h), ts = tiposBase(uso, forma), t = ts.includes(tipo) ? tipo : ts[0];
+  let f = hr.lista.find(x => x[0] === t && largo <= x[1]);
+  if (!f && t === 'pedestal') f = hr.lista.find(x => x[0] === 'basica' && largo <= x[1]); // redonda más grande que Ø120: básica
+  if (!f && t === 'grapa' && uso === 'centro') f = hr.lista.find(x => x[0] === 'basica' && largo <= x[1]); // centro grande: básica
+  if (!f) return null;
+  return { precio: f[3], txt: hr.nombre + ' · ' + f[4], tipo: f[0] };
+}
+
 // ---------- catálogo de medidas (cm) ----------
 const L = [];
 const add = (grupo, uso, forma, w, h, pers, nota) => L.push({ grupo, uso, forma, w, h: h ?? w, pers, nota });
@@ -592,7 +633,9 @@ function calcular(m) {
   const hojas = (mw > C.mdf.w || mh > C.mdf.h) && (mh > C.mdf.w || mw > C.mdf.h) ? 2 : 1;
   const amdf = mw * mh / 1e4, octavo = C.mdf.w * C.mdf.h / 1e4 / 8;
   const mdf = hojas === 2 ? 2 * C.mdf.hoja + C.mdf.corte : Math.min(C.mdf.hoja, Math.ceil(amdf / octavo) * C.mdf.hoja / 8) + C.mdf.corte;
-  const base = r100(BASE[m.uso](a));
+  const bh = m.herrero ? baseHerrero(m.herrero, m.uso, m.forma, m.w, m.h, m.tipoBase) : null;
+  const base = bh ? bh.precio : r100(BASE[m.uso](a));
+  m.baseTxt = bh ? bh.txt : m.herrero && HERREROS[m.herrero] ? 'Sin precio de ' + HERREROS[m.herrero].nombre + ' para esta mesa: aproximado' : 'Aproximado (otro herrero)';
   const pegamento = r100(100 + 80 * a) || 100, empaque = r100(100 + 60 * a) || 100;
   const costo = piedra + C.extra + corte + mdf + base + pegamento + empaque;
   const precio = up100(costo * C.margen);
@@ -662,11 +705,11 @@ const EXTRAS = [['centro', 'rect', 120, 60, 'Mesa de centro'], ['consola', 'rect
 const CFG0 = { kerf: 0, refilado: 0, minSob: 15 };
 const cabeEn = (w, h) => (w <= C.placa.w && h <= C.placa.h) || (h <= C.placa.w && w <= C.placa.h);
 function cotizar(q) {
-  const uso = q.uso, forma = q.forma, w = +q.w, h = forma === 'red' ? +q.w : +q.h, cant = Math.max(1, Math.floor(+q.cant || 1));
+  const uso = q.uso, forma = q.forma, w = +q.w, h = forma === 'red' ? +q.w : +q.h, cant = Math.max(1, Math.floor(+q.cant || 1)), hb = { herrero: q.herrero || '', tipoBase: q.tipoBase || '' };
   if (!(w > 0 && h > 0)) return { error: 'Escribe las medidas.' };
   if (w < 30 || h < 30) return { error: 'La medida más chica que se corta es de 30 cm.' };
   if (!cabeEn(w, h)) return { error: 'No sale de una sola placa (la placa mide 3.20 × 1.60). Para esa medida se necesitan 2 placas unidas: cotízala aparte.' };
-  const m = calcular({ uso, forma, w, h, nom: 'La mesa' });
+  const m = calcular(Object.assign({ uso, forma, w, h, nom: 'La mesa' }, hb));
   m.pers = PERSONAS(uso, forma, w, h);
   const r = { m, cant, placas: Math.ceil(cant / m.ac.n) };
   // precios
@@ -698,11 +741,11 @@ function cotizar(q) {
   }
   // medidas parecidas (±20 cm) que salen más baratas porque aprovechan mejor la placa
   r.parecidas = L.filter(x => x.uso === uso && x.forma === forma && !(x.w === w && x.h === h) && Math.abs(x.w - w) <= 20 && Math.abs(x.h - h) <= 20)
-    .map(x => x.precio ? x : calcular(x)).filter(x => x.precio <= m.precio * 0.95).sort((a, b) => a.precio - b.precio).slice(0, 3);
+    .map(x => calcular(Object.assign({}, x, hb))).filter(x => x.precio <= m.precio * 0.95).sort((a, b) => a.precio - b.precio).slice(0, 3);
   return r;
 }
 
-const PRECIOS = { C, VOLADO, ALTO, BASE, r100, up100, perimetro, area, acomodo, calcular, CATALOGO: L, MIN_GANA, semaforo, PAQ, DESC, calcPaquetes, agrupar, cotizar, PERSONAS };
+const PRECIOS = { C, VOLADO, ALTO, BASE, r100, up100, perimetro, area, acomodo, calcular, CATALOGO: L, MIN_GANA, semaforo, PAQ, DESC, calcPaquetes, agrupar, cotizar, PERSONAS, HERREROS, TIPOS_BASE, tiposBase, baseHerrero };
 if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; else root.DKAS_PRECIOS = PRECIOS;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1034,6 +1077,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
         + '<section class="caja"><h2>Precios y costos</h2><p class="nota">Cámbialos cuando cambien tus costos. La calculadora y la cotización al cliente se actualizan solas.</p><div class="precios">'
         + CAMPOS_P.map(([k, t, gt]) => '<label class="campo">' + esc(t) + '<input data-p="' + k + '" inputmode="decimal" value="' + esc(gt()) + '">' + (String(DEF_P[k]) !== String(gt()) ? '<small class="nota">Antes: ' + esc(k === 'margen' ? '×' + DEF_P[k] : k === 'baseF' ? DEF_P[k] + '%' : pesos(DEF_P[k])) + '</small>' : '') + '</label>').join('') + '</div>'
         + '<div id="pr-ej" class="vivo"></div><button class="b negro grande" id="pr-ok">Guardar precios</button>' + (Object.keys(g).length ? '<button class="b" id="pr-def">Volver a los precios de antes</button>' : '') + '</section>'
+        + Object.keys(P.HERREROS || {}).map(k => { const hr = P.HERREROS[k]; return '<section class="caja"><h2>Bases de ' + esc(hr.nombre) + '</h2><p class="nota">Cuando eliges «' + esc(hr.nombre) + '» al cotizar, la base cuesta esto. Con otro herrero se calcula aproximado.</p><div class="tabla"><table><tbody>' + hr.lista.map(f => '<tr><td>' + esc(f[4]) + '</td><td>' + pesos(f[3]) + '</td></tr>').join('') + '</tbody></table></div></section>'; }).join('')
         + '<section class="caja"><h2>Cómo calcula</h2><p class="nota">Costo = parte de la placa que usa (si de la placa salen 2, cada una paga la mitad; lo que sobra para mesitas de 80×80 se descuenta) + corte y canto por metro + MDF + base + pegamento y empaque + extra por pieza. Precio = costo × ' + esc(P.C.margen) + ', redondeado a $100. Mesas grandes: se suma la entrega. Si tienes la piedra en stock, la parte de la placa ya está pagada y la ganancia sube.</p></section>';
       const ej = () => { const v = {}; $$('[data-p]').forEach(i => { v[i.dataset.p] = num(i.value); }); const viejo = {}; CAMPOS_P.forEach(([k, , gt, st]) => { viejo[k] = gt(); if (v[k] > 0) st(v[k]); });
         const ms = [['centro', 'red', 80, 80, 'Centro Ø80'], ['lateral', 'red', 60, 60, 'Lateral Ø60'], ['comedor', 'rect', 200, 100, 'Comedor 200×100']].map(([u, f, w, hh, n]) => { const m = P.calcular({ uso: u, forma: f, w, h: hh }); return '<div>' + n + '<b>' + pesos(m.precio) + '</b><small>costo ' + pesos(m.costo) + '</small></div>'; }).join('');
@@ -1084,12 +1128,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const nomUso = u => (USOS_CLI.find(x => x[0] === u) || [, 'Mesa'])[1];
     const nomForma = f => (FORMAS.find(x => x[0] === f) || [, ''])[1].toLowerCase();
     let qc = (() => { try { return JSON.parse(localStorage.getItem('dkas-pz-coti')) || null; } catch (e) { return null; } })() || { uso: 'centro', forma: 'red', w: '80', h: '', alto: '', cant: '1', piedra: '' };
+    if (qc.herrero == null) qc.herrero = 'cipriano';
+    // ¿quién hace la base? Cipriano tiene lista de precios fija (precios.js HERREROS); otro herrero = aproximado
+    const HERR = () => Object.keys(P.HERREROS || {}).map(k => [k, P.HERREROS[k].nombre]).concat([['otro', 'Otro herrero']]);
+    const herreroDe = q => q.herrero === 'otro' ? '' : (q.herrero || '');
+    const baseCampos = q => q.uso === 'cubierta' ? '' : '<div class="campo">¿Quién hace la base?' + chipsH('herrero', HERR(), q.herrero || 'otro') + '</div>'
+      + (herreroDe(q) ? '<div class="campo">Tipo de base' + chipsH('tipoBase', P.tiposBase(q.uso, q.forma).map(t => [t, P.TIPOS_BASE[t]]), P.tiposBase(q.uso, q.forma).includes(q.tipoBase) ? q.tipoBase : P.tiposBase(q.uso, q.forma)[0]) + '</div>' : '');
     // calcula una mesa: precio normal y, si hay piedra en stock de ese color donde quepa, el costo con esa piedra
     function calcula(q) {
       if (q.uso === 'cubierta') { const L = cmL(q.w), F = num(q.h) || 60, cant = Math.max(1, Math.floor(num(q.cant) || 1)); if (!(L > 0)) return { error: 'Escribe el largo.' }; if (F > PLACA().h - 2 * CFG.refilado) return { error: 'El fondo máximo es ' + (PLACA().h - 2 * CFG.refilado) + ' cm.' };
         const m = calcCubM({ w: L, h: F, partes: q.partes }); return { m, cant, precio: m.precio * cant, total: m.precio * cant + m.entrega, entrega: m.entrega, alto: '', stock: [], conStock: null, costoTotal: m.costo * cant, costoStock: (m.costo - m.piedra) * cant, req: m.partes.map(l => ({ forma: 'rect', w: l, h: F, cant })) }; }
       const forma = q.forma, w = cm(q.w), h = forma === 'red' ? w : cm(q.h), cant = Math.max(1, Math.floor(num(q.cant) || 1));
-      const r = P.cotizar({ uso: q.uso, forma, w, h, cant }); if (r.error) return r;
+      const r = P.cotizar({ uso: q.uso, forma, w, h, cant, herrero: herreroDe(q), tipoBase: q.tipoBase }); if (r.error) return r;
       const req = [{ forma: forma === 'red' ? 'red' : 'rect', d: w, w, h, cant }]; // ovalada/orgánica: su rectángulo
       const st = buscar(req, limpiaP(q.piedra)), m = r.m, conStock = st.length && st[0].color ? st[0] : null;
       r.stock = st; r.conStock = conStock; r.costoTotal = m.costo * cant; r.costoStock = (m.costo - m.piedra) * cant;
@@ -1108,7 +1158,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       const box = $('#qc'); if (!box) return;
       box.innerHTML = '<div class="campo">¿Qué mesa?' + chipsH('uso', USOS, qc.uso) + '</div><div class="campo">Forma' + chipsH('forma', FORMAS, qc.forma) + '</div>'
         + '<div class="campo">Medidas (cm)<div class="tres-i"><input data-k="w" inputmode="decimal" placeholder="' + (qc.forma === 'red' ? 'Diámetro' : 'Largo') + '" value="' + esc(qc.w) + '">' + (qc.forma === 'red' ? '' : '<input data-k="h" inputmode="decimal" placeholder="Ancho" value="' + esc(qc.h) + '">') + '<input data-k="alto" inputmode="decimal" placeholder="Alto (' + (P.ALTO[qc.uso] || 75) + ')" value="' + esc(qc.alto) + '"><input data-k="cant" inputmode="numeric" placeholder="Cuántas" value="' + esc(qc.cant) + '"></div></div>' + (comunes(qc.uso, qc.forma).length ? '<div class="campo">Medidas que más se venden (toca una)' + comunesH(comunes(qc.uso, qc.forma), 'data-qmed') + '</div>' : '')
-        + '<div class="campo">Piedra' + chipsPiedra('piedra', qc.piedra, { conOtra: true }) + (otraAbierta(qc.piedra) ? '<input data-k="piedra" maxlength="40" placeholder="Nombre de la piedra" value="' + esc(limpiaP(qc.piedra)) + '">' : '') + '</div>';
+        + '<div class="campo">Piedra' + chipsPiedra('piedra', qc.piedra, { conOtra: true }) + (otraAbierta(qc.piedra) ? '<input data-k="piedra" maxlength="40" placeholder="Nombre de la piedra" value="' + esc(limpiaP(qc.piedra)) + '">' : '') + '</div>' + baseCampos(qc);
       $$('[data-q]', box).forEach(g => g.onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; leerQC(box); qc[g.dataset.q] = b.dataset.v; pintarQC(); });
       $$('[data-k]', box).forEach(i => i.oninput = () => { leerQC(box); resultadoQC(); });
       $$('[data-qmed]', box).forEach(b => b.onclick = () => { const [a, c] = b.dataset.qmed.split(','); qc.w = a; qc.h = qc.forma === 'red' ? '' : c; pintarQC(); });
@@ -1127,7 +1177,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
         + '<div class="vivo"><div>Costo<b>' + pesos(r.costoTotal) + '</b></div><div>Ganancia<b class="v">' + pesos(r.precio - r.costoTotal) + '</b></div><div>Con 10%<b class="' + (sem === 'ok' ? 'v' : sem === 'no' ? 'r' : '') + '">' + pesos(r.d10) + '</b></div></div></section>'
         + (cs ? '<section class="caja ok"><h2>✓ Tienes la piedra en stock</h2><p>' + esc(nomPieza(cs.s)) + ' (' + esc(tipoTxt(cs.s).toLowerCase()) + '). La placa ya está pagada: tu costo baja a <b>' + pesos(r.costoStock) + '</b> y ganas <b class="v">' + pesos(r.precio - r.costoStock) + '</b> (' + pesos(m.piedra * cant) + ' más).</p><div class="dib chico">' + dibujo(cs.s, cs.r) + '</div><button class="b chico verde" id="qc-cut">✂ Cortar de ahí</button></section>'
           : '<section class="caja"><h2>' + (r.stock.length ? 'Hay piedra de otro color donde cabe' : 'No tienes esa piedra en stock') + '</h2><p class="nota">Hay que comprar placa (' + pesos(P.C.placa.precio) + '). De una placa salen ' + m.ac.n + ' de esta medida' + (r.placas > 1 ? '; para ' + cant + ' necesitas ' + r.placas + ' placas' : '') + '.</p>' + (r.stock.length ? '<div class="pzs">' + r.stock.slice(0, 3).map(x => tarjeta(x.s)).join('') + '</div>' : '') + '</section>')
-        + X.plegable('Desglose del costo', pesos(r.costoTotal), '<div class="tabla"><table><tbody>' + fila('Piedra (parte de la placa)', m.piedra) + fila('Corte y canto', m.corte) + fila('MDF', m.mdf) + fila('Base de herrería', m.base) + fila('Pegamento', m.pegamento) + fila('Empaque', m.empaque) + fila('Extra por pieza (taller)', P.C.extra) + '</tbody><tfoot><tr><td>Costo</td><td>' + pesos(r.costoTotal) + '</td></tr><tr><td>Precio (× ' + P.C.margen + ')</td><td>' + pesos(r.precio) + '</td></tr></tfoot></table></div><p class="nota">Pesa ≈ ' + m.peso * cant + ' kg · alto sugerido ' + m.alto + ' cm' + (m.pers ? ' · ' + m.pers + ' personas' : '') + '.</p>')
+        + X.plegable('Desglose del costo', pesos(r.costoTotal), '<div class="tabla"><table><tbody>' + fila('Piedra (parte de la placa)', m.piedra) + fila('Corte y canto', m.corte) + fila('MDF', m.mdf) + fila('Base de herrería <small class="nota">' + esc(m.baseTxt || '') + '</small>', m.base) + fila('Pegamento', m.pegamento) + fila('Empaque', m.empaque) + fila('Extra por pieza (taller)', P.C.extra) + '</tbody><tfoot><tr><td>Costo</td><td>' + pesos(r.costoTotal) + '</td></tr><tr><td>Precio (× ' + P.C.margen + ')</td><td>' + pesos(r.precio) + '</td></tr></tfoot></table></div><p class="nota">Pesa ≈ ' + m.peso * cant + ' kg · alto sugerido ' + m.alto + ' cm' + (m.pers ? ' · ' + m.pers + ' personas' : '') + '.</p>')
         + X.plegable('Cómo sale de la placa', m.ac.n + ' por placa', '<div class="dib">' + dibujo({ piedra: qc.piedra, w: PLACA().w, h: PLACA().h }, { puestas: r.puestas.map(p => Object.assign({}, p, { forma: p.k === 'm' && qc.forma === 'red' ? 'red' : p.forma })), libres: [] }) + '</div>' + (r.extras.length ? '<p class="nota">Con lo que sobra salen además: ' + esc(P.agrupar(r.extras).map(([x, n]) => n + '× ' + x.nom + ' ' + (x.forma === 'red' ? 'Ø' + x.w : x.w + '×' + x.h)).join(' · ')) + (r.paquete && r.paquete.reco ? '. Ofrécelas en paquete por ' + pesos(r.paquete.reco.p) + ' (−' + Math.round(r.paquete.reco.d * 100) + '%).' : '.') + '</p>' : ''))
         + (r.parecidas.length ? X.plegable('Medidas parecidas más baratas', r.parecidas.length + '', '<ul class="fondos">' + r.parecidas.map(x => '<li><span>' + (x.forma === 'red' ? 'Ø' + x.w : x.w + '×' + x.h) + ' cm</span><b>' + pesos(x.precio) + '</b></li>').join('') + '</ul>') : '')
         + '<div class="botones"><button class="b negro" id="qc-cli">＋ A la cotización del cliente</button><button class="b" id="qc-ped">Pasar a pedido</button></div>';
@@ -1135,7 +1185,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       $('#qc-cli').onclick = () => { const b = borrador(); b.items.push(itemDe(qc, r)); guardarBorrador(b); location.hash = '#piedras/cliente'; X.aviso('Agregada a la cotización'); };
       $('#qc-ped').onclick = () => aPedido([itemDe(qc, r)], {}, r.total);
     }
-    const itemDe = (q, r) => q.uso === 'cubierta' ? { uso: 'cubierta', forma: 'rect', w: cmL(q.w), h: num(q.h) || 60, partes: q.partes || 'max', alto: null, piedra: limpiaP(q.piedra), base: '', cant: r.cant, precio: r.m.precio, auto: r.m.precio, desc: descCub(cmL(q.w), num(q.h) || 60, limpiaP(q.piedra), q.partes) } : ({ uso: q.uso, forma: q.forma, w: num(q.w), h: q.forma === 'red' ? num(q.w) : num(q.h), alto: r.alto, piedra: limpiaP(q.piedra), base: '', cant: r.cant, precio: r.m.precio, auto: r.m.precio, desc: descDe(q.uso, q.forma, num(q.w), q.forma === 'red' ? num(q.w) : num(q.h), r.alto, limpiaP(q.piedra), '') });
+    const itemDe = (q, r) => q.uso === 'cubierta' ? { uso: 'cubierta', forma: 'rect', w: cmL(q.w), h: num(q.h) || 60, partes: q.partes || 'max', alto: null, piedra: limpiaP(q.piedra), base: '', cant: r.cant, precio: r.m.precio, auto: r.m.precio, desc: descCub(cmL(q.w), num(q.h) || 60, limpiaP(q.piedra), q.partes) } : ({ uso: q.uso, forma: q.forma, w: num(q.w), h: q.forma === 'red' ? num(q.w) : num(q.h), alto: r.alto, piedra: limpiaP(q.piedra), base: '', herrero: herreroDe(q), tipoBase: herreroDe(q) ? (P.tiposBase(q.uso, q.forma).includes(q.tipoBase) ? q.tipoBase : P.tiposBase(q.uso, q.forma)[0]) : '', cant: r.cant, precio: r.m.precio, auto: r.m.precio, desc: descDe(q.uso, q.forma, num(q.w), q.forma === 'red' ? num(q.w) : num(q.h), r.alto, limpiaP(q.piedra), '') });
     const descDe = (uso, forma, w, h, alto, piedra, base) => 'Mesa ' + ({ comedor: 'de comedor', centro: 'de centro', lateral: 'lateral', periquera: 'periquera', consola: 'consola', escritorio: 'escritorio' }[uso] || '') + ' ' + nomForma(forma) + ' ' + (forma === 'red' ? 'Ø ' + w + ' cm' : w + ' × ' + h + ' cm') + (alto ? ', ' + alto + ' cm de alto' : '') + '. Cubierta de piedra sinterizada 12 mm' + (piedra ? ' ' + piedra.trim() : '') + (base ? '. Base: ' + base : '') + '.';
 
     // ================= COTIZACIÓN AL CLIENTE (PDF) =================
@@ -1148,7 +1198,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       return X.plegable('Cotizaciones guardadas', l.length + '', '<div class="lista">' + l.slice(0, 40).map(c => '<a class="fila-a" href="#piedras/cliente=' + esc(c.id) + '" data-cot="' + esc(c.id) + '"><span class="fila-c"><b>' + esc(c.cliente || 'Sin nombre') + ' <span class="folio">C-' + esc(c.folio) + '</span></b><small>' + esc(fC(c.fecha)) + ' · ' + (c.items || []).length + ' mesa(s)</small></span><span class="fila-d"><b>' + pesos(c.total) + '</b></span></a>').join('') + '</div>', false);
     }
     function entregaAuto(b) {
-      const ms = b.items.map(it => { if (it.uso === 'cubierta') return calcCubM(it); try { return P.calcular({ uso: it.uso, forma: it.forma, w: num(it.w), h: num(it.h) }); } catch (e) { return null; } }).filter(Boolean);
+      const ms = b.items.map(it => { if (it.uso === 'cubierta') return calcCubM(it); try { return P.calcular({ uso: it.uso, forma: it.forma, w: num(it.w), h: num(it.h), herrero: it.herrero || '', tipoBase: it.tipoBase || '' }); } catch (e) { return null; } }).filter(Boolean);
       return ms.some(m => !m.chico) ? (ms.some(m => !m.minivan) ? P.C.flete : P.C.minivanComedor) : 0;
     }
     const totales = b => { const sub = b.items.reduce((a, it) => a + num(it.precio) * Math.max(1, num(it.cant) || 1), 0), ent = b.entregaAuto ? entregaAuto(b) : num(b.entrega), des = num(b.descuento), tot = Math.max(0, sub - des + ent); return { sub, ent, des, tot, ant: Math.round(tot / 2) }; };
@@ -1237,7 +1287,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
         g.idx.forEach(i => { pzU[i] = g.costo * huellaIt(its[i]) / aQ; });
       });
       let total = 0;
-      its.forEach((it, i) => { let m; try { m = it.uso === 'cubierta' ? calcCubM(it) : P.calcular({ uso: it.uso || 'centro', forma: it.forma || 'rect', w: num(it.w), h: it.forma === 'red' ? num(it.w) : num(it.h) }); } catch (e) { m = null; }
+      its.forEach((it, i) => { let m; try { m = it.uso === 'cubierta' ? calcCubM(it) : P.calcular({ uso: it.uso || 'centro', forma: it.forma || 'rect', w: num(it.w), h: it.forma === 'red' ? num(it.w) : num(it.h), herrero: it.herrero || '', tipoBase: it.tipoBase || '' }); } catch (e) { m = null; }
         if (!m || !(num(it.w) > 0)) return; const ns = m.costo - m.piedra, pz = pzU[i] == null ? m.piedra : Math.min(pzU[i], m.piedra); it.pzCobrada = pz; // nunca más que el precio de lista; juntar o tener stock solo lo baja
         it.normal = m.precio; it.auto = P.up100((ns + pz) * P.C.margen); if (!it.manual) it.precio = it.auto; total += it.auto * Math.max(1, num(it.cant) || 1); });
       return { G, total };
@@ -1311,7 +1361,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
           leer(); const T2 = totales(b);
           if (!await X.clave(id ? 'Guardar cambios de la cotización' : 'Guardar cotización', [['Cliente', b.cliente], ['Mesas', String(b.items.length)], ['Total', pesos(T2.tot)]])) return;
           const folio = b.folio || cotis().reduce((m, c) => Math.max(m, num(c.folio)), 0) + 1;
-          const x = { folio, fecha: b.fecha || hoy(), cliente: b.cliente.slice(0, 80), tel: b.tel || null, clienteId: b.clienteId || null, items: b.items.map(it => ({ desc: String(it.desc || '').slice(0, 300), cant: Math.max(1, num(it.cant) || 1), precio: num(it.precio), auto: num(it.auto) || null, uso: it.uso || null, forma: it.forma || null, w: num(it.w) || null, h: num(it.h) || null, alto: num(it.alto) || null, piedra: it.piedra || null, base: it.base || null })), entrega: T2.ent, descuento: T2.des || null, vigencia: b.vigencia, tiempo: b.tiempo || null, notas: b.notas || null, total: T2.tot, piedra: b.piedra || null };
+          const x = { folio, fecha: b.fecha || hoy(), cliente: b.cliente.slice(0, 80), tel: b.tel || null, clienteId: b.clienteId || null, items: b.items.map(it => ({ desc: String(it.desc || '').slice(0, 300), cant: Math.max(1, num(it.cant) || 1), precio: num(it.precio), auto: num(it.auto) || null, uso: it.uso || null, forma: it.forma || null, w: num(it.w) || null, h: num(it.h) || null, alto: num(it.alto) || null, piedra: it.piedra || null, base: it.base || null, herrero: it.herrero || null, tipoBase: it.tipoBase || null })), entrega: T2.ent, descuento: T2.des || null, vigencia: b.vigencia, tiempo: b.tiempo || null, notas: b.notas || null, total: T2.tot, piedra: b.piedra || null };
           let nuevo = id;
           await X.guardarYa(async () => { if (id) await A.nodoCambia('dinero/cotizaciones/' + id, x); else nuevo = await A.nodoAgrega('dinero/cotizaciones', x); }, 'Cotización C-' + folio + ' guardada', 'Cotización C-' + folio + ' · ' + b.cliente + ' · ' + pesos(T2.tot));
           if (!id) { try { localStorage.removeItem('dkas-pz-cot'); } catch (e) {} if (nuevo) location.hash = '#piedras/cliente=' + nuevo; }
@@ -1338,7 +1388,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
           $('#mn', h).innerHTML = (c0 && c0.n ? '<p class="ok-g">Ya van ' + esc(c0.t) + '</p>' : '') + '<div class="campo">¿Qué mesa?' + chipsH('uso', USOS_CLI, q.uso) + '</div>' + (q.uso === 'cubierta' ? cubCampos(q) : '<div class="campo">Forma' + chipsH('forma', FORMAS, q.forma) + '</div>'
             + '<div class="campo">Medidas (cm)<div class="tres-i"><input data-k="w" inputmode="decimal" placeholder="' + (q.forma === 'red' ? 'Diámetro' : 'Largo') + '" value="' + esc(q.w) + '">' + (q.forma === 'red' ? '' : '<input data-k="h" inputmode="decimal" placeholder="Ancho" value="' + esc(q.h) + '">') + '<input data-k="alto" inputmode="decimal" placeholder="Alto (' + (P.ALTO[q.uso] || 75) + ')" value="' + esc(q.alto) + '"><input data-k="cant" inputmode="numeric" placeholder="Cuántas" value="' + esc(q.cant) + '"></div></div>' + (comunes(q.uso, q.forma).length ? '<div class="campo">Medidas que más se venden (toca una)' + comunesH(comunes(q.uso, q.forma), 'data-mmed') + '</div>' : ''))
             + '<div class="campo">¿De qué piedra? <small class="nota">(para revisar tu stock)</small>' + chipsPiedra('piedra', q.piedra, { conOtra: true }) + (otraAbierta(q.piedra) ? '<input data-k="piedra" maxlength="40" placeholder="Nombre de la piedra" value="' + esc(limpiaP(q.piedra)) + '">' : '') + '</div>'
-            + '<label class="campo">Base (opcional)<input data-k="base" maxlength="60" placeholder="ej. estructura oro mate" value="' + esc(q.base) + '"></label>'
+            + baseCampos(q) + '<label class="campo">Base (opcional)<input data-k="base" maxlength="60" placeholder="ej. estructura oro mate" value="' + esc(q.base) + '"></label>'
             + (r ? (r.error ? '<p class="aviso r">' + esc(r.error) + '</p>' : '<div class="vivo"><div>Precio c/u<b>' + pesos(r.m.precio) + '</b></div><div>Costo<b>' + pesos(r.conStock ? r.m.costo - r.m.piedra : r.m.costo) + '</b></div><div>' + (r.conStock ? 'Piedra<b class="v">en stock ✓</b>' : 'Piedra<b>hay que comprar</b>') + '</div></div>') : '')
             + (limpiaP(q.piedra) ? '' : '<p class="aviso">Elige de qué piedra es para poder agregarla.</p>') + '<button class="b verde grande" id="mn-otra"' + (r && !r.error && limpiaP(q.piedra) ? '' : ' disabled') + '>＋ Agregar y meter otra</button><button class="b negro grande" id="mn-ok"' + (r && !r.error && limpiaP(q.piedra) ? '' : ' disabled') + '>Agregar y terminar</button>';
           $$('[data-q]', h).forEach(g => g.onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; leerMN(); q[g.dataset.q] = b.dataset.v; if (g.dataset.q === 'uso' && b.dataset.v === 'cubierta') { q.forma = 'rect'; if (!num(q.h)) q.h = '60'; q.partes = q.partes || 'max'; } pintar(); });

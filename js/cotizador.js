@@ -26,6 +26,47 @@ const BASE = {
 };
 const r100 = n => Math.round(n / 100) * 100, up100 = n => Math.ceil(n / 100) * 100;
 
+// ---------- herreros con lista de precios fija (libreta del dueño, 2026-12-14) ----------
+// Si la base la hace un herrero de aquí, la base cuesta lo de su lista. "Otro herrero" = la fórmula de arriba (aproximado).
+// Fila: [tipo, largo máx (cm), ancho de referencia, precio, texto]. Se toma la primera fila cuyo largo alcanza la mesa.
+const TIPOS_BASE = { basica: 'Básica', exotica: 'Exótica', pedestal: 'Pedestal', expandible: 'Expandible', duo: 'Dúo (mesas de centro)', grapa: 'Grapa' };
+const HERREROS = {
+  cipriano: { nombre: 'Cipriano', lista: [
+    ['basica', 120, 90, 2500, 'Básica hasta 120×90'],
+    ['basica', 150, null, 3500, 'Básica hasta 150'],
+    ['basica', 200, 90, 4500, 'Básica hasta 200×90'],
+    ['basica', 250, 120, 5500, 'Básica hasta 250×120'],
+    ['basica', 315, 150, 7500, 'Básica hasta 315×150'],
+    ['exotica', 200, 90, 5500, 'Exótica hasta 200×90'],
+    ['exotica', 250, 120, 6500, 'Exótica hasta 250×120'],
+    ['exotica', 315, 150, 9500, 'Exótica hasta 315×150'],
+    ['pedestal', 90, null, 2500, 'Pedestal general Ø90'],
+    ['pedestal', 120, null, 3500, 'Pedestal general Ø120'],
+    ['expandible', 200, 150, 5000, 'Expandible 200×100–150'],
+    ['duo', 80, null, 3000, 'Mesas de centro dúo (80)'],
+    ['grapa', 50, 35, 800, 'Grapa 50×35'],
+    ['grapa', 60, null, 1200, 'Grapa Ø60'],
+    ['grapa', 80, 50, 1500, 'Grapa 80 / 80×50'],
+  ] },
+};
+// qué tipos de base tiene sentido ofrecer según la mesa
+function tiposBase(uso, forma) {
+  if (uso === 'comedor') return forma === 'red' ? ['pedestal', 'basica', 'exotica'] : ['basica', 'exotica', 'expandible'];
+  if (uso === 'centro') return ['grapa', 'duo', 'basica'];
+  if (uso === 'lateral') return ['grapa'];
+  return ['basica'];
+}
+// precio de la base con la lista del herrero; null si su lista no cubre esa mesa (entonces se usa la fórmula)
+function baseHerrero(herrero, uso, forma, w, h, tipo) {
+  const hr = HERREROS[herrero]; if (!hr) return null;
+  const largo = Math.max(w, h), ts = tiposBase(uso, forma), t = ts.includes(tipo) ? tipo : ts[0];
+  let f = hr.lista.find(x => x[0] === t && largo <= x[1]);
+  if (!f && t === 'pedestal') f = hr.lista.find(x => x[0] === 'basica' && largo <= x[1]); // redonda más grande que Ø120: básica
+  if (!f && t === 'grapa' && uso === 'centro') f = hr.lista.find(x => x[0] === 'basica' && largo <= x[1]); // centro grande: básica
+  if (!f) return null;
+  return { precio: f[3], txt: hr.nombre + ' · ' + f[4], tipo: f[0] };
+}
+
 // ---------- catálogo de medidas (cm) ----------
 const L = [];
 const add = (grupo, uso, forma, w, h, pers, nota) => L.push({ grupo, uso, forma, w, h: h ?? w, pers, nota });
@@ -87,7 +128,9 @@ function calcular(m) {
   const hojas = (mw > C.mdf.w || mh > C.mdf.h) && (mh > C.mdf.w || mw > C.mdf.h) ? 2 : 1;
   const amdf = mw * mh / 1e4, octavo = C.mdf.w * C.mdf.h / 1e4 / 8;
   const mdf = hojas === 2 ? 2 * C.mdf.hoja + C.mdf.corte : Math.min(C.mdf.hoja, Math.ceil(amdf / octavo) * C.mdf.hoja / 8) + C.mdf.corte;
-  const base = r100(BASE[m.uso](a));
+  const bh = m.herrero ? baseHerrero(m.herrero, m.uso, m.forma, m.w, m.h, m.tipoBase) : null;
+  const base = bh ? bh.precio : r100(BASE[m.uso](a));
+  m.baseTxt = bh ? bh.txt : m.herrero && HERREROS[m.herrero] ? 'Sin precio de ' + HERREROS[m.herrero].nombre + ' para esta mesa: aproximado' : 'Aproximado (otro herrero)';
   const pegamento = r100(100 + 80 * a) || 100, empaque = r100(100 + 60 * a) || 100;
   const costo = piedra + C.extra + corte + mdf + base + pegamento + empaque;
   const precio = up100(costo * C.margen);
@@ -157,11 +200,11 @@ const EXTRAS = [['centro', 'rect', 120, 60, 'Mesa de centro'], ['consola', 'rect
 const CFG0 = { kerf: 0, refilado: 0, minSob: 15 };
 const cabeEn = (w, h) => (w <= C.placa.w && h <= C.placa.h) || (h <= C.placa.w && w <= C.placa.h);
 function cotizar(q) {
-  const uso = q.uso, forma = q.forma, w = +q.w, h = forma === 'red' ? +q.w : +q.h, cant = Math.max(1, Math.floor(+q.cant || 1));
+  const uso = q.uso, forma = q.forma, w = +q.w, h = forma === 'red' ? +q.w : +q.h, cant = Math.max(1, Math.floor(+q.cant || 1)), hb = { herrero: q.herrero || '', tipoBase: q.tipoBase || '' };
   if (!(w > 0 && h > 0)) return { error: 'Escribe las medidas.' };
   if (w < 30 || h < 30) return { error: 'La medida más chica que se corta es de 30 cm.' };
   if (!cabeEn(w, h)) return { error: 'No sale de una sola placa (la placa mide 3.20 × 1.60). Para esa medida se necesitan 2 placas unidas: cotízala aparte.' };
-  const m = calcular({ uso, forma, w, h, nom: 'La mesa' });
+  const m = calcular(Object.assign({ uso, forma, w, h, nom: 'La mesa' }, hb));
   m.pers = PERSONAS(uso, forma, w, h);
   const r = { m, cant, placas: Math.ceil(cant / m.ac.n) };
   // precios
@@ -193,11 +236,11 @@ function cotizar(q) {
   }
   // medidas parecidas (±20 cm) que salen más baratas porque aprovechan mejor la placa
   r.parecidas = L.filter(x => x.uso === uso && x.forma === forma && !(x.w === w && x.h === h) && Math.abs(x.w - w) <= 20 && Math.abs(x.h - h) <= 20)
-    .map(x => x.precio ? x : calcular(x)).filter(x => x.precio <= m.precio * 0.95).sort((a, b) => a.precio - b.precio).slice(0, 3);
+    .map(x => calcular(Object.assign({}, x, hb))).filter(x => x.precio <= m.precio * 0.95).sort((a, b) => a.precio - b.precio).slice(0, 3);
   return r;
 }
 
-const PRECIOS = { C, VOLADO, ALTO, BASE, r100, up100, perimetro, area, acomodo, calcular, CATALOGO: L, MIN_GANA, semaforo, PAQ, DESC, calcPaquetes, agrupar, cotizar, PERSONAS };
+const PRECIOS = { C, VOLADO, ALTO, BASE, r100, up100, perimetro, area, acomodo, calcular, CATALOGO: L, MIN_GANA, semaforo, PAQ, DESC, calcPaquetes, agrupar, cotizar, PERSONAS, HERREROS, TIPOS_BASE, tiposBase, baseHerrero };
 if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; else root.DKAS_PRECIOS = PRECIOS;
 })(typeof window !== 'undefined' ? window : globalThis);
 

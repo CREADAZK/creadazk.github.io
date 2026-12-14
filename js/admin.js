@@ -1862,7 +1862,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   }
   function ruta(quieto) {
     if (!M) return;
-    const h = location.hash.slice(1) || 'inicio', sec = /^v\//.test(h) ? seccionVieja(h.slice(2)) : /^piedras|^sobrantes|^pedidos\/sobrantes/.test(h) ? 'piedras' : /^p=|^c=|^d=|^pedidos/.test(h) ? 'pedidos' : MENU.some(m => m[0] === h) ? h : 'inicio';
+    const h = location.hash.slice(1) || 'inicio', sec = /^v\//.test(h) ? seccionVieja(h.slice(2)) : /^piedras|^sobrantes|^pedidos\/sobrantes/.test(h) ? 'piedras' : h === 'proveedor' ? 'ajustes' : /^p=|^c=|^d=|^pedidos/.test(h) ? 'pedidos' : MENU.some(m => m[0] === h) ? h : 'inicio';
     menu(sec); if (!quieto) window.scrollTo(0, 0);
     setTimeout(pintarSync, 0);
     if (/^v\//.test(h)) return viejo(h.slice(2));
@@ -1882,6 +1882,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     if (/^d=/.test(h)) { const x = M.deu(h.slice(2)); return x ? deuda(x) : pedidos('deudas'); }
     if (h === 'dinero') return dinero();
     if (h === 'ajustes') return ajustes();
+    if (h === 'proveedor') return proveedorVista();
     inicio();
   }
   addEventListener('hashchange', ruta);
@@ -2492,11 +2493,25 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       + '<iframe class="viejo" src="panel-viejo.html?embed=1#' + esc(r0) + '" title="' + esc(v[1]) + '"></iframe>';
   }
 
+
+  // ================= PROVEEDOR (sillas y mesas que compramos hechas) =================
+  // Datos en dinero/proveedor/abraham (solo admins). Precio sugerido = costo × 1.6; mínimo = costo + 30%.
+  function proveedorVista() {
+    const P = (D.proveedor || {}).abraham || {}, its = Object.values(P.items || {}).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+    const up = n => Math.ceil(n / 100) * 100, fila = (lbl, c) => '<tr><td>' + esc(lbl) + '</td><td>' + pesos(c) + '</td><td><b>' + pesos(up(c * 1.6)) + '</b></td><td>' + pesos(up(c * 1.3)) + '</td></tr>';
+    const tabla = x => '<div class="tabla"><table><thead><tr><th>Versión</th><th>Nos cuesta</th><th>Precio sugerido</th><th>Mínimo</th></tr></thead><tbody>'
+      + (x.variantes ? x.variantes.map(v => fila(v.med + ' · ' + v.color + (v.stock ? ' · hay ' + v.stock : ''), v.costo)).join('') : x.costos ? Object.entries(x.costos).map(([k, c]) => fila(k, c)).join('') : fila('Por pieza', x.costo)) + '</tbody></table></div>';
+    const tarjeta = x => plegable(esc(x.nombre), 'desde ' + pesos(x.costo) + ' · ' + esc(x.cod), '<p class="nota">' + esc(x.desc || '') + '</p><p><b>Medida:</b> ' + esc(x.med || '') + (x.mat ? '<br><b>Material:</b> ' + esc(x.mat) : '') + (x.caja ? '<br><b>Caja:</b> ' + esc(x.caja) : '') + '<br><b>Colores:</b> ' + esc((x.colores || []).join(' · ')) + '</p>' + tabla(x) + (x.porConfirmar ? '<p class="nota">⚠ ' + esc(x.porConfirmar) + '</p>' : ''));
+    const grupo = (t, f) => { const l = its.filter(f); return l.length ? '<h2 class="pr-tit">' + t + ' <small>' + l.length + '</small></h2>' + l.map(tarjeta).join('') : ''; };
+    main.innerHTML = tit('Sillas y mesas de Abraham', 'Lo que nos cobra Abraham por pieza. En la página no sale ningún precio.')
+      + (its.length ? grupo('Mesas listas para entrega', x => x.tipo !== 'silla') + grupo('Sillas', x => x.tipo === 'silla') + '<p class="nota">Precio sugerido = lo que cuesta × 1.6. Mínimo = lo que cuesta + 30%. El flete va aparte.</p>' : vacioTxt('Todavía no hay productos del proveedor.'));
+  }
+
   // ================= AJUSTES =================
   function ajustes() {
     const bit = Object.entries(D.bitacora || {}).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => (b.creado || 0) - (a.creado || 0));
     main.innerHTML = tit('Ajustes', esc(me.nombre || '') + (A.demo ? ' · modo prueba (no toca datos reales)' : ''), '<button class="b" id="salir">Salir</button>')
-      + plegable('Ventas', 'cotizar y precios', '<ul class="links"><li><a href="#piedras/cliente">Cotizar al cliente<small>PDF para mandar</small></a></li><li><a href="#piedras/cotizar">Calculadora de precios</a></li><li><a href="#piedras/precios">Precios<small>editables</small></a></li><li><a href="#v/cotizar">Cotizador anterior</a></li></ul>', true)
+      + plegable('Ventas', 'cotizar y precios', '<ul class="links"><li><a href="#piedras/cliente">Cotizar al cliente<small>PDF para mandar</small></a></li><li><a href="#piedras/cotizar">Calculadora de precios</a></li><li><a href="#piedras/precios">Precios<small>editables</small></a></li><li><a href="#proveedor">Sillas y mesas de Abraham<small>lo que nos cuestan y a cuánto venderlas</small></a></li><li><a href="#v/cotizar">Cotizador anterior</a></li></ul>', true)
       + plegable('Taller', 'mesas, bases y diseño', '<ul class="links"><li><a href="#v/taller">Mesas en el taller<small>cortes, croquis y orden de compra</small></a></li><li><a href="#v/bases">Diseñar bases</a></li><li><a href="#v/estudio">Estudio de diseño</a></li></ul>')
       + plegable('Página web', 'portada, visitas y links', '<ul class="links"><li><a href="#v/portada">Presentación de la página</a></li><li><a href="#v/visitas">Auditoría y bloqueos<small>quién entra a dkas.mx</small></a></li><li><a href="#v/accesos">Links de acceso al 3D</a></li></ul>')
       + plegable('Avisos al teléfono', { activo: 'activados', apagado: 'apagados', instalar: 'falta instalar', bloqueado: 'bloqueados', no: 'no disponible', demo: 'modo prueba' }[estadoPush()], '<p class="nota">Tu socio te manda avisos: en la mañana la prioridad del día, al mediodía lo que sigue, en la noche el cuadre del banco, y al momento cuando alguien registra dinero o aparece algo raro.</p>' + (estadoPush() === 'activo' ? '<p class="ok-g">✓ Activados en este teléfono</p><button class="b grande" id="push-prueba">Mandar aviso de prueba</button>' : '<button class="b negro grande" id="push-aj">Activar avisos aquí</button>'), estadoPush() !== 'activo')

@@ -33,7 +33,7 @@
     FORMAS: ['Rectangular', 'Cuadrada', 'Redonda', 'Ovalada', 'Irregular'],
     TIPOS: ['Comedor', 'Exterior', 'Centro', 'Lateral', 'Escritorio', 'Periquera', 'Otra'],
     MATERIALES: ['Piedra sinterizada', 'Mármol', 'Granito', 'Cuarzo', 'Otro'],
-    PIEDRAS: ['Statuario', 'Mont Blanc', 'Pure White', 'Taj Mahal Light', 'Classic Bulgar', 'Peacock', 'Cardenaskin', 'Travertine', 'Limestone Cream', 'Saloran Grey', 'Bulgaria Dark Grey', 'Otra'], // las 11 del catálogo DKAS
+    PIEDRAS: ['Statuario', 'Mont Blanc', 'Pure White', 'Taj Mahal Light', 'Classic Bulgar', 'Peacock', 'Cardenaskin', 'Travertine', 'Limestone Cream', 'Saloran Grey', 'Bulgaria Dark Grey', 'Calacatta Gold', 'Marquina', 'Sahara Noir', 'Statuarietto Gold', 'Marquina Gold', 'Carrara White', 'Golden Calacatta', 'Argenta', 'Arabescato', 'Armani Light Grey', 'Otra'], // las 11 del catálogo DKAS
     ACABADOS: ['Mate', 'Brillante', 'Texturizado'], CANTOS: ['Recto', 'Biselado', 'Ala de avión', 'Otro'], SINO: ['Sí', 'No'],
     BASES: ['Patas rectas', 'En U', 'En X', 'Patas inclinadas', 'Pedestal central', 'Doble pedestal', 'Geométrica', 'Circular', 'Tipo araña', 'Otra'],
     METODOS: ['Efectivo', 'Transferencia', 'Tarjeta'],
@@ -814,12 +814,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const arr = v => Array.isArray(v) ? v.filter(x => x != null) : v && typeof v === 'object' ? Object.values(v) : [];
     const hist = () => Object.entries(X.D().piedraHist || {}).map(([id, x]) => Object.assign({ id }, x, { quedan: arr(x.quedan), cortadas: arr(x.cortadas) })).sort((a, b) => (b.creado || 0) - (a.creado || 0));
     const pieza = id => todas().find(s => s.id === id);
-    // las 11 piedras del catálogo DKAS (mismos nombres y fotos que dkas.mx: img/piedras/<id>.jpg) · placa 320 × 160
+    // las 21 piedras del catálogo DKAS (mismos nombres y fotos que dkas.mx: img/piedras/<id>.jpg) · placa 320 × 160
     const CAT = [['statuario', 'Statuario', '#ecebe8', '#111'], ['mont-blanc', 'Mont Blanc', '#cfc8bb', '#111'], ['pure-white', 'Pure White', '#f3f2ee', '#111'], ['taj-mahal-light', 'Taj Mahal Light', '#e8dcc6', '#111'],
       ['classic-bulgar', 'Classic Bulgar', '#e6e1dc', '#111'], ['peacock', 'Peacock', '#dfe0e2', '#111'], ['cardenaskin', 'Cardenaskin', '#eee5d6', '#111'], ['travertine', 'Travertine', '#d8c7a8', '#111'],
-      ['limestone-cream', 'Limestone Cream', '#ddd2bd', '#111'], ['saloran-grey', 'Saloran Grey', '#8f8a84', '#fff'], ['bulgaria-dark-grey', 'Bulgaria Dark Grey', '#3d3d3f', '#fff']];
-    // "negra", "dark negra", "dark grey", "oscura" = nuestra piedra negra: Bulgaria Dark Grey (no existe otra negra)
-    const catDe = n => { n = sinAc(n); if (!n) return null; if (/negr|dark|oscur/.test(n)) return CAT.find(c => c[0] === 'bulgaria-dark-grey'); return CAT.find(c => sinAc(c[1]) === n) || CAT.find(c => n.includes(sinAc(c[1])) || sinAc(c[1]).includes(n)) || null; };
+      ['limestone-cream', 'Limestone Cream', '#ddd2bd', '#111'], ['saloran-grey', 'Saloran Grey', '#8f8a84', '#fff'], ['bulgaria-dark-grey', 'Bulgaria Dark Grey', '#3d3d3f', '#fff'],
+      ['calacatta-gold', 'Calacatta Gold', '#efe9df', '#111'], ['marquina', 'Marquina', '#1b1b1c', '#fff'], ['sahara-noir', 'Sahara Noir', '#0e0e0e', '#fff'], ['statuarietto-gold', 'Statuarietto Gold', '#ebe8e2', '#111'], ['marquina-gold', 'Marquina Gold', '#14161a', '#fff'], ['carrara-white', 'Carrara White', '#eeeeec', '#111'], ['golden-calacatta', 'Golden Calacatta', '#f3ede2', '#111'], ['argenta', 'Argenta', '#e6dccb', '#111'], ['arabescato', 'Arabescato', '#dfe1e6', '#111'], ['armani-light-grey', 'Armani Light Grey', '#8d8b87', '#fff']];
+    // primero el nombre exacto; si solo dicen "negra", "dark grey" u "oscura" sin nombre, es la Bulgaria Dark Grey
+    const catDe = n => { n = sinAc(n); if (!n) return null; const ex = CAT.find(c => sinAc(c[1]) === n); if (ex) return ex; const lar = CAT.filter(c => n.includes(sinAc(c[1]))).sort((a, b) => b[1].length - a[1].length)[0]; if (lar) return lar; if (/negr|dark|oscur/.test(n)) return CAT.find(c => c[0] === 'bulgaria-dark-grey'); return CAT.find(c => sinAc(c[1]).includes(n)) || null; };
     const PROPIAS = []; // ya no hay "Negra" aparte: es la Bulgaria Dark Grey
     const extrasStock = () => [...new Set(todas().map(x => x.piedra).filter(p => p && !catDe(p) && !PROPIAS.some(q => mismoColor(q, p))))];
     const colores = () => CAT.map(c => c[1]).concat(extrasStock());

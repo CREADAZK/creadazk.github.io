@@ -142,7 +142,7 @@
 ;
 /* DKAS · el maestro de mesas. Una sola lógica para la página de clientes, el panel y el croquis.
    Todo en centímetros. Solo existen mesas que el taller puede hacer fácil y bien:
-   5 formas, 7 bases de PTR, 11 piedras sinterizadas (placa de 320 × 160 cm, 12 mm) y 70 cm por persona. */
+   5 formas, 7 bases de PTR, 21 piedras sinterizadas (placa de 320 × 160 cm, 12 mm) y 70 cm por persona. */
 (function (root) {
   const PLACA = { L: 320, W: 160, esp: 1.2, m2: 5.12 };
   const MDF_ESP = 1.2, CUBIERTA = 2.5; // piedra 12 mm + MDF 12 mm + pegamento: la base mide la altura menos 2.5 cm
@@ -163,8 +163,19 @@
     ['limestone-cream', 'Limestone Cream', 'Crema tipo cantera, textura natural', 'Cepillado'],
     ['saloran-grey', 'Saloran Grey', 'Gris topo nublado, textura de gamuza', 'Aterciopelado'],
     ['bulgaria-dark-grey', 'Bulgaria Dark Grey', 'Gris oscuro con veta blanca', 'Aterciopelado'],
+    // 10 nuevas del Catálogo de superficies DKAS (2026-12-14); Taj Mahal, Travertino, Statuario y Pietra Grey ya estaban
+    ['calacatta-gold', 'Calacatta Gold', 'Blanco con vetas doradas marcadas', 'Mate'],
+    ['marquina', 'Marquina', 'Negro profundo con veta blanca fina', 'Pulido / Mate'],
+    ['sahara-noir', 'Sahara Noir', 'Negro con líneas finas color cobre', 'Mate'],
+    ['statuarietto-gold', 'Statuarietto Gold', 'Blanco con veta gris y toques dorados', 'Pulido / Mate'],
+    ['marquina-gold', 'Marquina Gold', 'Negro con vetas doradas', 'Mate'],
+    ['carrara-white', 'Carrara White', 'Blanco suave con veta gris difuminada', 'Mate'],
+    ['golden-calacatta', 'Golden Calacatta', 'Blanco marfil con vetas doradas largas', 'Mate'],
+    ['argenta', 'Argenta', 'Crema claro con veta lineal', 'Mate'],
+    ['arabescato', 'Arabescato', 'Blanco con veta azul marino intensa', 'Pulido'],
+    ['armani-light-grey', 'Armani Light Grey', 'Gris claro con veta blanca fina', 'Mate'],
   ].map(([id, nombre, desc, acabado]) => ({ id, nombre, desc, acabado }));
-  const RUGOSIDAD = { statuario: 0.2, 'mont-blanc': 0.55, 'classic-bulgar': 0.45, peacock: 0.16, 'pure-white': 0.55, 'taj-mahal-light': 0.45, cardenaskin: 0.45, travertine: 0.6, 'limestone-cream': 0.7, 'saloran-grey': 0.6, 'bulgaria-dark-grey': 0.6 };
+  const RUGOSIDAD = { statuario: 0.2, 'mont-blanc': 0.55, 'classic-bulgar': 0.45, peacock: 0.16, 'pure-white': 0.55, 'taj-mahal-light': 0.45, cardenaskin: 0.45, travertine: 0.6, 'limestone-cream': 0.7, 'saloran-grey': 0.6, 'bulgaria-dark-grey': 0.6, 'calacatta-gold': 0.55, 'marquina': 0.25, 'sahara-noir': 0.55, 'statuarietto-gold': 0.25, 'marquina-gold': 0.55, 'carrara-white': 0.55, 'golden-calacatta': 0.55, 'argenta': 0.6, 'arabescato': 0.18, 'armani-light-grey': 0.6 };
 
   const FORMAS = {
     rect: 'Rectangular', ovcuad: 'Ovalada cuadrada', oval: 'Ovalada', square: 'Cuadrada', round: 'Redonda',

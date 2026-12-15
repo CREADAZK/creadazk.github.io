@@ -21,7 +21,7 @@
   const FORMAS = ['Rectangular', 'Cuadrada', 'Redonda', 'Ovalada', 'Irregular'];
   const TIPOS = ['Comedor', 'Exterior', 'Centro', 'Lateral', 'Escritorio', 'Periquera', 'Otra'];
   const MATERIALES = ['Piedra sinterizada', 'Mármol', 'Granito', 'Cuarzo', 'Otro'];
-  const PIEDRAS = ['Taj Mahal', 'Mont Blanc', 'Statuario', 'Peacock', 'Cardenaskin', 'Classic Bulgar', 'Bulgaria Dark Grey', 'Saloran Grey', 'Travertine', 'Pure White', 'Limestone', 'Otra'];
+  const PIEDRAS = ['Taj Mahal', 'Mont Blanc', 'Statuario', 'Peacock', 'Cardenaskin', 'Classic Bulgar', 'Bulgaria Dark Grey', 'Saloran Grey', 'Travertine', 'Pure White', 'Limestone', 'Calacatta Gold', 'Marquina', 'Sahara Noir', 'Statuarietto Gold', 'Marquina Gold', 'Carrara White', 'Golden Calacatta', 'Argenta', 'Arabescato', 'Armani Light Grey', 'Otra'];
   const ACABADOS = ['Mate', 'Brillante', 'Texturizado'];
   const CANTOS = ['Recto', 'Biselado', 'Otro'];
   const SINO = ['Sí', 'No'];

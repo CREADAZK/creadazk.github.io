@@ -747,6 +747,8 @@ html.vb footer .bot .btn:hover{background:#f4f1ec;color:#161512}
 .ob-n{position:absolute;top:14px;right:14px;z-index:1;font:500 11px/1 var(--sans);letter-spacing:.06em;font-style:normal;background:rgba(255,255,255,.88);color:#161512;padding:7px 10px;border-radius:99px}
 .ob-pie{display:flex;justify-content:center;margin-top:clamp(24px,3vw,40px)}
 .ob-lb{width:min(1180px,96vw);max-height:94vh;padding:0;border:0;border-radius:6px;background:var(--bg);color:var(--ink);overflow:auto}
+.ob-lb{margin:auto;overscroll-behavior:contain}html:has(.ob-lb[open]){overflow:hidden}
+@media (max-width:700px){.ob-lb{width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;border-radius:0}.ob-lb-t{padding-bottom:calc(28px + env(safe-area-inset-bottom))}.ob-x{top:calc(10px + env(safe-area-inset-top))!important}}
 .ob-lb::backdrop{background:rgba(12,11,10,.82);backdrop-filter:blur(4px)}
 .ob-lb-f{display:grid;gap:8px;background:#0f0e0d}.ob-lb-f img{display:block;width:100%;height:auto;max-height:78vh;object-fit:contain;margin:0 auto}
 .ob-lb-t{padding:clamp(18px,3vw,32px);display:grid;gap:6px;justify-items:start}.ob-lb-t .at-k{margin:0}

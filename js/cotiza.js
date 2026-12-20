@@ -6,6 +6,7 @@
   const D = window.DKAS, A = window.DAZK_API, WA = window.DKAS_WA, SITE = 'https://dkas.mx/';
   const $ = s => document.querySelector(s), esc = A.esc;
   const q = new URLSearchParams(location.search), yo = A.load('dazk-yo', {});
+  document.addEventListener('dkas-acceso', () => Object.assign(yo, A.load('dazk-yo', {}))); // lo que dejó al entrar ya sale puesto al mandar
   const nomQ = (q.get('n') || '').trim().slice(0, 60), telQ = (q.get('w') || '').replace(/\D/g, '').slice(0, 13);
   try { const c = q.get('c'), ref = document.referrer ? new URL(document.referrer).hostname : ''; if (!A.load('dazk-canal', '')) A.save('dazk-canal', A.canal(c || (nomQ ? 'whatsapp' : !ref || ref === location.hostname ? 'directo' : ref)) || 'directo'); } catch (e) {}
 

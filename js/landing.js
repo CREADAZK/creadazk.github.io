@@ -229,9 +229,9 @@
   }
   addEventListener('hashchange', pantalla); pantalla();
 
-  // ---------- bienvenida y registro de visitas: pide el nombre una vez; el panel ve quién entró ----------
+  // ---------- registro de visitas: el panel ve quién entró (sin pedir nombre) ----------
   (function () {
-    const yo = A.load('dazk-yo', {}), staff = A.load('dazk-ses', null);
+    const staff = A.load('dazk-ses', null);
     let v = A.load('dazk-v', null); if (!v) { v = A.rnd(); A.save('dazk-v', v); }
     const id = A.rnd(), w = Math.min(screen.width, screen.height), ref = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, '') : '';
     const origen = A.canal(new URLSearchParams(location.search).get('c') || (!ref || ref === location.hostname ? 'directo' : ref)) || 'directo';
@@ -249,15 +249,6 @@
     }
     window.DKAS_VISITA = (p, f) => { paso = Math.max(paso, p); if (f) folio = f; registra(); }; // crea-ui avisa: 2 = armó su mesa, 3 = la mandó
     addEventListener('hashchange', () => setTimeout(registra, 300));
-    const caja = $('#bienv');
-    if (!yo.nombre && !staff) {
-      caja.hidden = false; document.body.style.overflow = 'hidden'; setTimeout(() => $('#bienv-n').focus(), 300);
-      $('#bienv-f').onsubmit = e => {
-        e.preventDefault(); const n = $('#bienv-n').value.trim().replace(/\s+/g, ' ');
-        if (n.length < 2) return;
-        A.save('dazk-yo', Object.assign(A.load('dazk-yo', {}), { nombre: n })); const f = $('#nombre'); if (f && !f.value) f.value = n;
-        caja.hidden = true; document.body.style.overflow = ''; registra();
-      };
-    } else registra();
+    registra(); // entrada libre (dueño, 2026-12-19): el nombre se pide hasta que cotizan, diseñan en 3D o tocan "Quiero una así"
   })();
 })();

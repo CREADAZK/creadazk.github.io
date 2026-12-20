@@ -39,7 +39,7 @@
     METODOS: ['Efectivo', 'Transferencia', 'Tarjeta'],
     FALLAS: ['Se rompió en el flete', 'Se rompió en el taller', 'Se rompió al instalar', 'Defecto de la placa', 'Error de medidas', 'Otro'],
     PAGA: ['Nosotros', 'El transportista', 'El proveedor', 'El herrero', 'Por definir'],
-    GASTO_PEDIDO: ['Placa', 'Base', 'Corte ala de avión', 'MDF', 'Flete', 'Entrega', 'Material', 'Otro'],
+    GASTO_PEDIDO: ['Placa', 'Base', 'Corte ala de avión', 'MDF', 'Sillas', 'Flete', 'Entrega', 'Material', 'Otro'],
     GASTO_GENERAL: ['Renta', 'Sueldo', 'Gasolina', 'Comisión', 'Herramienta', 'Otro'],
     PASOS: [['pedido', 'Pedido confirmado'], ['anticipo', 'Anticipo recibido'], ['placa', 'Placa comprada'], ['base', 'Base hecha'], ['armado', 'Armada y lista'], ['entregado', 'Entregada'], ['liquidado', 'Liquidada']]
   };
@@ -60,7 +60,7 @@
     return !vacio(o[k]);
   }
   // pendientes de un pedido (incluye los datos de su cliente)
-  const pendientes = (p, cli) => CAMPOS.filter(([, k]) => !lleno(['telefono', 'direccion'].includes(k) ? (cli || {}) : p, k)).map(x => x[2]);
+  const pendientes = (p, cli) => CAMPOS.filter(([paso]) => !p.soloSillas || paso <= 1).filter(([, k]) => !lleno(['telefono', 'direccion'].includes(k) ? (cli || {}) : p, k)).map(x => x[2]);
 
   // placa 3.20×1.60 = $9,000 + $500 de corte; MDF $650; base de comedor $6,000–7,000; flete $4,500 si no cabe en la minivan; regla de precio ×1.6
   const PLACA = { w: 320, h: 160, precio: 9000, corte: 500 }, REGLA = 1.6, PRECIOS = { alaDeAvion: 3500, mdfYDemas: 1500 };
@@ -72,7 +72,7 @@
   }
   // a qué costo va un gasto (por su categoría y, si no, por la nota)
   function catCosto(m) {
-    const prueba = s => [[/ala de avi|corte|canto/i, 'corte'], [/placa|piedra|quarmol/i, 'placa'], [/base|herrer|acero|enrique|soldad/i, 'base'], [/mdf/i, 'mdf'], [/flete/i, 'flete'], [/entrega|gasolina/i, 'entrega'], [/tornill|pegamento|disco|pintura|material/i, 'material']].find(([r]) => r.test(s));
+    const prueba = s => [[/silla|abraham/i, 'sillas'], [/ala de avi|corte|canto/i, 'corte'], [/placa|piedra|quarmol/i, 'placa'], [/base|herrer|acero|enrique|soldad/i, 'base'], [/mdf/i, 'mdf'], [/flete/i, 'flete'], [/entrega|gasolina/i, 'entrega'], [/tornill|pegamento|disco|pintura|material/i, 'material']].find(([r]) => r.test(s));
     const r = prueba(m.cat || '') || prueba((m.cat || '') + ' ' + (m.nota || '')); return r ? r[1] : 'otros';
   }
   // sobrantes que deja una pieza rectangular cortada de una placa entera (dos cortes de lado a lado)
@@ -85,6 +85,34 @@
   function cuantasCaben(sw, sh, w, h, kerf) {
     kerf = kerf == null ? 0.5 : kerf; const f = (A, B, a, b) => Math.floor((A + kerf) / (a + kerf)) * Math.floor((B + kerf) / (b + kerf));
     return Math.max(f(sw, sh, w, h), f(sw, sh, h, w));
+  }
+
+  // ---------- SILLAS (Abraham): renglones dentro del pedido ----------
+  // pedidos/<id>/sillas/<lid> { modelo, nombre, acabado, color, cant, precio (venta c/u), costo (c/u), pedidas, llegaron, entregadas (fechas), nota }
+  // pedidos/<id>/soloSillas = true → venta de sillas sin mesa (no lleva placa, base ni armado)
+  const SILLA_EST = [['pedir', 'Falta pedirlas a Abraham'], ['pedidas', 'Pedidas, por llegar'], ['llegaron', 'Ya llegaron, falta entregar'], ['entregadas', 'Entregadas']];
+  function sillasDe(p) {
+        const l = Object.entries(p.sillas || {}).map(([id, x]) => { const cant = Math.max(0, num(x.cant)), estado = x.entregadas ? 'entregadas' : x.llegaron ? 'llegaron' : x.pedidas ? 'pedidas' : 'pedir';
+      return Object.assign({ id }, x, { cant, venta: cant * num(x.precio), costoT: cant * num(x.costo), estado }); }).sort((a, b) => (a.creado || 0) - (b.creado || 0));
+    const sum = k => l.reduce((a, x) => a + x[k], 0), cuenta = e => l.filter(x => x.estado === e);
+    return { l, cant: sum('cant'), venta: sum('venta'), costo: sum('costoT'), ganancia: sum('venta') - sum('costoT'), pedir: cuenta('pedir'), pedidas: cuenta('pedidas'), llegaron: cuenta('llegaron'), entregadas: cuenta('entregadas') };
+  }
+  // cuántas sillas caben: cómodas (lugar = ancho de la silla + 10 cm, mínimo 60) y máximo apretadas (ancho + 2, mínimo 50)
+  function sillasCaben(forma, L, W, anchoSilla) {
+    L = num(L); W = num(W) || L; const a = num(anchoSilla) || 50, esp = Math.max(60, a + 10), apr = Math.max(50, a + 2);
+    if (!L) return null;
+    if (/redond/i.test(forma || '')) { const per = Math.PI * L; return { comodas: Math.max(2, Math.floor(per / esp)), max: Math.max(2, Math.floor(per / apr)) }; }
+    const lar = Math.max(L, W), anc = Math.min(L, W), oval = /oval/i.test(forma || '');
+    const cuenta = (e, sobra) => { const lados = 2 * Math.max(1, Math.floor((lar - sobra) / e)), cab = anc >= 80 ? 2 * (anc >= 130 ? Math.max(1, Math.min(2, Math.floor((anc - sobra) / (e + (oval ? 15 : 0))))) : 1) : 0; return lados + cab; };
+    return { comodas: cuenta(esp, 20), max: Math.max(cuenta(esp, 20), cuenta(apr, 0)) };
+  }
+  // las mesas de un pedido donde se sientan (comedor, exterior, periquera); centro/lateral no llevan sillas
+  function mesasConSillas(p) {
+    const sienta = t => !t || /comedor|exterior|periquera|escritorio/i.test(t);
+    if ((p.piezas || []).length) return p.piezas.map(x => ({ n: x.n || 'Mesa', forma: num(x.d) ? 'Redonda' : 'Rectangular', L: num(x.d) || num(x.w), W: num(x.d) || num(x.h) })).filter(x => x.L >= 90 && !/centro|lateral|grapa|auxiliar/i.test(x.n));
+    if (p.soloSillas || !sienta(p.tipo)) return [];
+    const L = num(p.largo), W = p.forma === 'Redonda' ? L : num(p.ancho); if (!L) return [];
+    return [{ n: p.tipo || 'Mesa', forma: p.forma || '', L, W, cant: Math.max(1, num(p.cantidad) || 1) }];
   }
 
   // ---------- el modelo armado: todo conectado ----------
@@ -137,29 +165,33 @@
     const antes = ult ? salsTodas.filter(m => (m.creado || 0) <= (ult.creado || 0)) : [], sals = ult ? salsTodas.filter(m => (m.creado || 0) > (ult.creado || 0)) : salsTodas;
     const perdida = antes.reduce((a, m) => a + num(m.monto), 0);
     const ent = ents.reduce((a, m) => a + num(m.monto), 0), salMesa = sals.reduce((a, m) => a + num(m.monto), 0), sal = salMesa + perdida;
-    const precio = num(p.precio), costo = COST.reduce((a, [k]) => a + num((p.costos || {})[k]), 0);
-    const real = {}; COST.forEach(([k]) => { real[k] = 0; }); sals.forEach(m => { real[catCosto(m)] += num(m.monto); });
+    const SI = sillasDe(p), precio = num(p.precio) + SI.venta, costo = COST.reduce((a, [k]) => a + num((p.costos || {})[k]), 0) + SI.costo;
+    const real = { sillas: 0 }; COST.forEach(([k]) => { real[k] = 0; }); sals.forEach(m => { real[catCosto(m)] += num(m.monto); });
     const antAc = !vacio(p.anticipo) ? num(p.anticipo) : precio * 0.5, costoFinal = Math.max(costo, salMesa) + perdida;
     const ganancia = precio && costo ? precio - costoFinal : null;
     const primera = l => l.map(m => m.fecha).filter(Boolean).sort()[0] || '';
     const de = k => sals.filter(m => catCosto(m) === k), P = p.pasos || {}, liq = precio > 0 && ent >= precio;
-    const hecho = { pedido: true, anticipo: ent > 0, placa: !!P.placa || de('placa').length > 0, base: !!P.base || de('base').length > 0, armado: !!P.armado, entregado: !!P.entregado, liquidado: liq };
-    const fecha = { pedido: p.fecha || '', anticipo: primera(ents), placa: P.placa || primera(de('placa')), base: P.base || primera(de('base')), armado: P.armado || '', entregado: P.entregado || '', liquidado: liq ? ents.map(m => m.fecha).sort().slice(-1)[0] : '' };
-    const pasos = C.PASOS.map(([k, n]) => ({ k, n, done: hecho[k], fecha: fecha[k], auto: ['pedido', 'anticipo', 'liquidado'].includes(k) }));
+    const solo = !!p.soloSillas, siTodas = e => SI.l.length > 0 && SI.l.every(x => e.includes(x.estado));
+    const hecho = solo ? { pedido: true, anticipo: ent > 0, placa: siTodas(['pedidas', 'llegaron', 'entregadas']), base: siTodas(['llegaron', 'entregadas']), armado: siTodas(['llegaron', 'entregadas']), entregado: !!P.entregado || siTodas(['entregadas']), liquidado: liq }
+      : { pedido: true, anticipo: ent > 0, placa: !!P.placa || de('placa').length > 0, base: !!P.base || de('base').length > 0, armado: !!P.armado, entregado: !!P.entregado, liquidado: liq };
+    const ultF = e => SI.l.map(x => x[e]).filter(Boolean).sort().slice(-1)[0] || '';
+    const fecha = { pedido: p.fecha || '', anticipo: primera(ents), placa: solo ? ultF('pedidas') : P.placa || primera(de('placa')), base: solo ? ultF('llegaron') : P.base || primera(de('base')), armado: solo ? ultF('llegaron') : P.armado || '', entregado: P.entregado || (solo ? ultF('entregadas') : ''), liquidado: liq ? ents.map(m => m.fecha).sort().slice(-1)[0] : '' };
+    const NSOLO = { placa: 'Sillas pedidas a Abraham', base: 'Sillas recibidas', armado: 'Listas para entregar', entregado: 'Entregadas' };
+    const pasos = C.PASOS.map(([k, n]) => ({ k, n: solo && NSOLO[k] ? NSOLO[k] : n, done: hecho[k], fecha: fecha[k], auto: ['pedido', 'anticipo', 'liquidado'].concat(solo ? ['placa', 'base', 'armado'] : []).includes(k) }));
     const hechos = pasos.filter(x => x.done).length, actual = pasos.find(x => !x.done);
     // de dónde salió el dinero que se gastó en esta mesa, y a dónde se fue el dinero de este cliente
     const deDonde = {}; sals.forEach(m => { const f = m.fondo || ''; deDonde[f] = (deDonde[f] || 0) + num(m.monto); });
     const suDinero = M.movs.filter(m => !esIn(m) && m.fondo === 'p:' + p.id), aOtros = {};
     suDinero.filter(m => m.pedido !== p.id).forEach(m => { const k = m.pedido ? 'p:' + m.pedido : m.deuda ? 'd:' + m.deuda : 'gen'; aOtros[k] = (aOtros[k] || 0) + num(m.monto); });
     const saldoSuyo = M.saldoFondo('p:' + p.id);
-    const estado = p.cerrado ? 'Finalizado' : !actual ? 'Listo para finalizar' : (ult && !hecho.entregado ? 'Reposición · ' : '') + { anticipo: 'Falta anticipo', placa: 'Falta comprar placa', base: 'Falta la base', armado: 'En el taller', entregado: 'Lista, falta entregar', liquidado: 'Entregada, falta cobrar' }[actual.k];
+    const estado = p.cerrado ? 'Finalizado' : !actual ? 'Listo para finalizar' : (ult && !hecho.entregado ? 'Reposición · ' : '') + (solo ? { anticipo: 'Falta anticipo', placa: 'Falta pedir las sillas', base: 'Sillas por llegar', armado: 'Sillas por llegar', entregado: 'Falta entregar las sillas', liquidado: 'Entregadas, falta cobrar' } : { anticipo: 'Falta anticipo', placa: 'Falta comprar placa', base: 'Falta la base', armado: 'En el taller', entregado: 'Lista, falta entregar', liquidado: 'Entregada, falta cobrar' })[actual.k];
     return { ms, ents, sals, ent, sal, precio, costo, real, antAc, ganancia, pasos, hechos, actual, estado,
       porCobrar: precio ? precio - ent : null, porGastar: costo ? Math.max(costo - salMesa, 0) : null, fallas, perdida, salMesa,
       margen: ganancia != null && precio ? ganancia / precio : null, veces: precio && costo ? precio / costoFinal : null,
       cobradoPct: precio ? ent / precio : null, gastadoPct: costo ? salMesa / costo : null,
       necesita: costo ? Math.max(Math.max(costo - salMesa, 0) - Math.max(saldoSuyo, 0), 0) : null,
       diasEntrega: p.entrega ? entre(hoy, p.entrega) : null, precioSug: costo ? Math.ceil(costo * REGLA / 100) * 100 : null,
-      gananciaReal: ent - sal, deDonde, aOtros, saldoSuyo, aclarar: ms.filter(m => m.revisar).length, pend: pendientes(p, M.cli(p.cliente)) };
+      gananciaReal: ent - sal, deDonde, aOtros, saldoSuyo, sillas: SI, soloSillas: solo, aclarar: ms.filter(m => m.revisar).length, pend: pendientes(p, M.cli(p.cliente)) };
   }
 
   function totales(M) {
@@ -190,10 +222,15 @@
     M.pedidos.filter(p => !p.cerrado).forEach(p => {
       const s = M.statsPedido(p), n = M.nomPedido(p), fe = p.entrega, h = k => s.pasos.find(x => x.k === k).done;
       if (s.precio && s.ent < s.antAc && !h('entregado')) { if (p.anticipoCuando === 'base' && !h('base')) l.push({ fecha: fe ? mas(fe, -7) < hoy ? hoy : mas(fe, -7) : hoy, texto: 'Cuando el herrero entregue la base: cobrar anticipo a ' + n + ' (' + pesos(s.antAc - s.ent) + ')', tipo: 'cobro', pedido: p.id, sinFecha: !fe }); else l.push({ fecha: hoy, texto: 'Cobrar anticipo a ' + n + ': ' + pesos(s.antAc - s.ent), tipo: 'cobro', pedido: p.id }); }
+      s.sillas.pedir.forEach(x => l.push({ fecha: fe ? (mas(fe, -10) < hoy ? hoy : mas(fe, -10)) : hoy, texto: 'Pedir a Abraham ' + x.cant + ' silla' + (x.cant === 1 ? '' : 's') + ' ' + (x.nombre || '') + ' · ' + n, tipo: 'compra', pedido: p.id }));
+      s.sillas.pedidas.forEach(x => l.push({ fecha: fe ? (mas(fe, -2) < hoy ? hoy : mas(fe, -2)) : hoy, texto: 'Recibir ' + x.cant + ' silla' + (x.cant === 1 ? '' : 's') + ' ' + (x.nombre || '') + ' de Abraham · ' + n, tipo: 'compra', pedido: p.id }));
+      if (p.soloSillas) { if (fe && !h('entregado')) l.push({ fecha: fe, texto: 'Entregar las sillas de ' + n, tipo: 'entrega', pedido: p.id }); }
+      else {
       if (fe && !h('placa')) l.push({ fecha: mas(fe, -10) < hoy ? hoy : mas(fe, -10), texto: 'Comprar la placa · ' + n, tipo: 'compra', pedido: p.id });
       if (fe && !h('base')) l.push({ fecha: mas(fe, -7) < hoy ? hoy : mas(fe, -7), texto: 'Mandar hacer la base · ' + n, tipo: 'compra', pedido: p.id });
       if (fe && !h('armado')) l.push({ fecha: mas(fe, -2) < hoy && fe >= hoy ? hoy : mas(fe, -2), texto: 'Armar la mesa · ' + n, tipo: 'taller', pedido: p.id });
-      if (fe && !h('entregado')) l.push({ fecha: fe, texto: 'Entregar la mesa de ' + n, tipo: 'entrega', pedido: p.id });
+      if (fe && !h('entregado')) l.push({ fecha: fe, texto: 'Entregar la mesa de ' + n + (s.sillas.cant ? ' y ' + s.sillas.cant + ' sillas' : ''), tipo: 'entrega', pedido: p.id });
+      }
       if (s.porCobrar > 0) l.push({ fecha: h('entregado') ? hoy : (fe || hoy), texto: 'Cobrar saldo a ' + n + ': ' + pesos(s.porCobrar), tipo: 'cobro', pedido: p.id, sinFecha: !fe && !h('entregado') });
       if (!fe && !h('entregado')) l.push({ fecha: hoy, texto: 'Poner fecha de entrega · ' + n, tipo: 'dato', pedido: p.id });
       if (h('entregado') && s.porCobrar <= 0 && s.precio) l.push({ fecha: hoy, texto: 'Finalizar el pedido de ' + n, tipo: 'cierre', pedido: p.id });
@@ -259,7 +296,7 @@
   const PROD = [['placa', 'Conseguir la placa', -10, []], ['corte', 'Mandar a cortar la piedra a la medida', -8, ['placa']], ['herrero', 'Mandar a hacer la base con el herrero', -8, []], ['base', 'Recibir la base terminada', -3, ['herrero']], ['armado', 'Armar la mesa', -2, ['corte', 'base']]];
   function produccion(M) {
     const hoy = M.hoy, l = [];
-    M.pedidos.filter(p => !p.cerrado && !(p.pasos || {}).entregado).forEach(p => {
+    M.pedidos.filter(p => !p.cerrado && !p.soloSillas && !(p.pasos || {}).entregado).forEach(p => {
       const s = M.statsPedido(p), P = p.pasos || {}, pos = p.prodPos || {}, h = k => s.pasos.find(x => x.k === k);
       const hecho = { placa: h('placa').done, corte: !!P.corte, herrero: !!P.herrero || h('base').done, base: h('base').done, armado: !!P.armado };
       const fecha = { placa: h('placa').fecha, corte: P.corte || '', herrero: P.herrero || h('base').fecha, base: h('base').fecha, armado: P.armado || '' };
@@ -314,7 +351,7 @@
     return { pasos: lista, raros, consejos: c, T, cuadre: cu || null, cuadroHoy: !!(cuHoy && cu.banco === cu.sistema) };
   }
 
-  const N = { PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
+  const N = { SILLA_EST, sillasDe, sillasCaben, mesasConSillas, PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.DKAS_N = N;
 })(this);
 
@@ -1493,7 +1530,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       if (!multi && s.pasos[2] && s.pasos[2].done) return { listo: 'Placa comprada' };
       return { falta: true };
     }
-    const pedidoActivo = p => { if (p.cerrado) return false; const s = X.M().statsPedido(p); return !(s.pasos[5] && s.pasos[5].done); };
+    const pedidoActivo = p => { if (p.cerrado || p.soloSillas) return false; const s = X.M().statsPedido(p); return !(s.pasos[5] && s.pasos[5].done); };
     // ALERTAS: cruza cada pedido activo con el stock real; agrupa lo que hay que comprar por piedra y ve qué sale de una placa
     function alertas() {
       const L = [], faltan = [];
@@ -1757,6 +1794,261 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
 })(typeof window !== 'undefined' ? window : globalThis);
 
 ;
+/* DKAS · Admin · SILLAS (2026-12-17): las sillas de Abraham integradas al negocio, igual que las piedras.
+   - Lista de precios: dinero/proveedor/abraham/items/<id> { nombre, tipo:'silla', med, colores[], precios[{acabado, costo, venta}], alias, cajaN }
+       costo = lo que nos cobra Abraham (lista "Mueblerías", 15% de descuento) · venta = precio de mercado
+   - Cada venta es un renglón dentro del pedido: dinero/pedidos/<id>/sillas/<lid> { modelo, nombre, acabado, color, cant, precio, costo, pedidas, llegaron, entregadas, por, creado }
+     Las sillas suman al precio, al costo y a la ganancia del pedido (nucleo.js sillasDe). Venta solo de sillas = pedido con soloSillas:true.
+   - Seguimiento: pedir a Abraham → llegaron → entregadas (si la mesa se entrega, sus sillas también).
+   - Pagos a Abraham = salida del pedido con categoría "Sillas" (Registrar dinero).
+   Rutas: #sillas · #sillas/precios */
+(function (root) {
+  root.DKAS_SILLAS_MOD = function (X) {
+    const N = X.N, A = X.A, { esc, pesos, fC, hoy, $, $$ } = X, num = N.num;
+    const TS = { '.sv': 'timestamp' };
+    const M = () => X.M(), D = () => X.D();
+    const nid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const mas = n => n === 1 ? '' : 's';
+
+    // ---------- catálogo ----------
+    const catalogo = () => Object.entries(((D().proveedor || {}).abraham || {}).items || {}).map(([id, x]) => Object.assign({ id }, x)).filter(x => x.tipo === 'silla').sort((a, b) => (a.orden || 0) - (b.orden || 0));
+    const modelo = id => catalogo().find(x => x.id === id);
+    const nomS = x => String(x.nombre || '').replace(/^Silla /, '');
+    const precios = x => (x.precios || []).length ? x.precios : x.costos ? Object.entries(x.costos).map(([k, c]) => ({ acabado: k, costo: num(c), venta: Math.ceil(num(c) / 10) * 10 })) : [{ acabado: '', costo: num(x.costo), venta: num(x.costo) }];
+    const anchoS = x => num(String(x.med || '').split('×')[0]);
+    const desde = x => Math.min(...precios(x).map(v => num(v.venta)));
+    const foto = x => '<img class="si-f" src="img/s/' + esc(x.id) + '-m.jpg" alt="" loading="lazy" onerror="this.remove()">';
+    const coloresDe = (x, acabado) => { const l = x.colores || []; if (!acabado) return l; const f = l.filter(c => c.toLowerCase().startsWith(acabado.toLowerCase())); return f.length ? f : l; };
+
+    // ---------- todas las sillas vendidas ----------
+    function todas() {
+      const l = []; M().pedidos.forEach(p => { const S = N.sillasDe(p); S.l.forEach(x => l.push(Object.assign({}, x, { p }))); });
+      return l;
+    }
+    // lo que falta pagarle a Abraham por pedido: costo de las sillas ya pedidas − lo que ya se le pagó (salidas "Sillas" del pedido)
+    function porPagar() {
+      return M().pedidos.filter(p => !p.cerrado || N.sillasDe(p).l.length).map(p => { const S = N.sillasDe(p), s = M().statsPedido(p), debe = [].concat(S.pedidas, S.llegaron, S.entregadas).reduce((a, x) => a + x.costoT, 0), pagado = s.real.sillas || 0;
+        return { p, debe, pagado, falta: Math.max(0, debe - pagado) }; }).filter(x => x.falta > 0);
+    }
+
+    // ---------- lo que hay que hacer (pedir · recibir · entregar · pagar) ----------
+    function pendientes() {
+      const l = []; todas().filter(x => !x.p.cerrado || x.estado !== 'entregadas').forEach(x => {
+        const n = M().nomPedido(x.p), que = x.cant + ' ' + (x.nombre || 'silla') + (x.color ? ' · ' + x.color : '');
+        if (x.estado === 'pedir') l.push({ ic: '🛒', cls: 'compra', t: 'Pedir a Abraham ' + que, sub: n + (x.p.entrega ? ' · entrega ' + fC(x.p.entrega) : ''), btn: '<button class="b chico negro" data-si-pedi="' + esc(x.p.id) + '|' + esc(x.id) + '">Ya las pedí</button>', ord: 0 });
+        if (x.estado === 'pedidas') l.push({ ic: '🚚', cls: '', t: 'Por llegar: ' + que, sub: n + ' · pedidas ' + fC(x.pedidas), btn: '<button class="b chico verde" data-si-lle="' + esc(x.p.id) + '|' + esc(x.id) + '">Ya llegaron</button>', ord: 1 });
+        if (x.estado === 'llegaron') l.push({ ic: '📦', cls: 'corta', t: 'Entregar ' + que, sub: n + (x.p.soloSillas || (x.p.pasos || {}).entregado ? '' : ' · se marcan solas al marcar la mesa entregada'), btn: '<button class="b chico verde" data-si-ent="' + esc(x.p.id) + '|' + esc(x.id) + '">Ya se entregaron</button>', ord: 2 });
+      });
+      porPagar().forEach(x => l.push({ ic: '$', cls: 'mala', t: 'Pagarle a Abraham ' + pesos(x.falta), sub: 'Sillas de ' + M().nomPedido(x.p) + (x.pagado ? ' · ya se le pagó ' + pesos(x.pagado) : ''), btn: '<button class="b chico negro" data-si-pagar="' + esc(x.p.id) + '">Pagar</button>', ord: 0.5 }));
+      return l.sort((a, b) => a.ord - b.ord);
+    }
+    function alertasHTML(corta) {
+      const l = pendientes(); if (!l.length) return corta ? '' : '<section class="caja ok hacer"><h2>✓ Las sillas van al día</h2></section>';
+      return '<section class="caja hacer pend"><div class="caja-t"><h2>' + (corta ? '🪑 Sillas · lo que hay que hacer' : 'Lo que hay que hacer') + '</h2><span class="sub">' + l.length + '</span></div><ul class="hacer-l">'
+        + l.map(x => '<li class="' + x.cls + '"><i>' + x.ic + '</i><span><b>' + esc(x.t) + '</b><small>' + esc(x.sub) + '</small></span>' + x.btn + '</li>').join('') + '</ul>'
+        + (corta ? '<a class="lnk" href="#sillas">Ir a Sillas ›</a>' : '') + '</section>';
+    }
+    const par = v => { const [pid, lid] = String(v).split('|'); const p = M().ped(pid); return { p, x: p ? N.sillasDe(p).l.find(z => z.id === lid) : null }; };
+    function enlazarAlertas() {
+      $$('[data-si-pedi]').forEach(b => b.onclick = () => { const { p, x } = par(b.dataset.siPedi); if (x) yaPedidas(p, x); });
+      $$('[data-si-lle]').forEach(b => b.onclick = () => { const { p, x } = par(b.dataset.siLle); if (x) marcar(p, x, 'llegaron', 'Ya llegaron'); });
+      $$('[data-si-ent]').forEach(b => b.onclick = () => { const { p, x } = par(b.dataset.siEnt); if (x) marcar(p, x, 'entregadas', 'Ya se entregaron'); });
+      $$('[data-si-pagar]').forEach(b => b.onclick = () => { const x = porPagar().find(z => z.p.id === b.dataset.siPagar); if (x) pagar(x.p, x.falta); });
+    }
+    async function marcar(p, x, k, txt, quitar) {
+      if (!await X.clave(quitar ? 'Quitar marca' : txt, [['Pedido', M().nomPedido(p)], ['Sillas', x.cant + ' ' + (x.nombre || '') + (x.color ? ' · ' + x.color : '')], ['Fecha', quitar ? 'se quita' : fC(hoy())]])) return;
+      await X.guardarYa(() => A.nodoPon('dinero/pedidos/' + p.id + '/sillas/' + x.id + '/' + k, quitar ? null : hoy()), quitar ? 'Marca quitada' : txt + ' ✓', 'Sillas · ' + (quitar ? 'quitó ' : '') + txt.toLowerCase() + ' · ' + x.cant + ' ' + (x.nombre || '') + ' · ' + M().nomPedido(p));
+    }
+    // "Ya las pedí": se marca y, si ya se le pagó, se abre Registrar dinero lleno
+    function yaPedidas(p, x) {
+      X.hoja('Ya las pedí', '<dl class="conf"><dt>Pedido</dt><dd>' + esc(M().nomPedido(p)) + '</dd><dt>Sillas</dt><dd>' + esc(x.cant + ' ' + (x.nombre || '') + (x.color ? ' · ' + x.color : '')) + '</dd><dt>Nos cuestan</dt><dd>' + pesos(x.costoT) + '</dd></dl>'
+        + '<div class="campo">¿Ya le pagaste a Abraham?<div class="chips grandes"><button data-pg="si">Sí, ya le pagué</button><button data-pg="no">Le pago después</button></div></div>', h => {
+        $$('[data-pg]', h).forEach(b => b.onclick = async () => {
+          X.cerrarHoja(); const pago = b.dataset.pg === 'si';
+          await X.guardarYa(() => A.nodoPon('dinero/pedidos/' + p.id + '/sillas/' + x.id + '/pedidas', hoy()), 'Sillas pedidas ✓', 'Sillas · pidió a Abraham ' + x.cant + ' ' + (x.nombre || '') + ' · ' + M().nomPedido(p));
+          if (pago) pagar(M().ped(p.id) || p, x.costoT, x);
+        });
+      });
+    }
+    function pagar(p, monto, x) {
+      X.registrar(null, { tipo: 'out', para: 'pedido', pedido: p.id, cat: 'Sillas', a: 'Abraham', monto: Math.round(monto), nota: x ? x.cant + ' sillas ' + (x.nombre || '') : 'Sillas de Abraham' });
+    }
+
+    // ---------- ¿cuántas caben? ----------
+    const cabenTxt = (m, ancho) => { const c = N.sillasCaben(m.forma, m.L, m.W, ancho); if (!c) return ''; const med = /redond/i.test(m.forma) ? 'Ø' + m.L : m.L + '×' + m.W; return { c, med }; };
+    function cabenPedido(p, ancho) {
+      const ms = N.mesasConSillas(p); if (!ms.length) return null;
+      let com = 0, max = 0; const txt = ms.map(m => { const r = cabenTxt(m, ancho); const q = m.cant || 1; com += r.c.comodas * q; max += r.c.max * q; return (q > 1 ? q + '× ' : '') + m.n.toLowerCase() + ' ' + r.med; });
+      return { comodas: com, max, txt: txt.join(' + ') };
+    }
+
+    // ---------- sección dentro del pedido ----------
+    const ESTP = { pedir: ['Falta pedirlas', 'a'], pedidas: ['Pedidas · por llegar', ''], llegaron: ['Llegaron · falta entregar', 'v'], entregadas: ['Entregadas', 'v'] };
+    function seccionPedido(p) {
+      const S = N.sillasDe(p), cb = cabenPedido(p);
+      if (!S.l.length && !cb && !p.soloSillas) return '';
+      const linea = x => '<li><i>' + x.cant + '</i><span><b>' + esc(x.nombre || 'Silla') + (x.color ? ' · ' + esc(x.color) : '') + '</b><small>' + pesos(x.precio) + ' c/u = ' + pesos(x.venta) + ' · nos cuestan ' + pesos(x.costoT) + ' · ganas ' + pesos(x.venta - x.costoT) + '</small><small>' + X.pill(ESTP[x.estado][0], ESTP[x.estado][1]) + '</small></span>'
+        + '<div class="hacer-b">' + (x.estado === 'pedir' ? '<button class="b chico negro" data-si-pedi="' + esc(p.id) + '|' + esc(x.id) + '">Ya las pedí</button>' : x.estado === 'pedidas' ? '<button class="b chico verde" data-si-lle="' + esc(p.id) + '|' + esc(x.id) + '">Ya llegaron</button>' : x.estado === 'llegaron' ? '<button class="b chico verde" data-si-ent="' + esc(p.id) + '|' + esc(x.id) + '">Ya se entregaron</button>' : '')
+        + '<button class="b chico" data-si-ed="' + esc(x.id) + '">Cambiar</button></div></li>';
+      const pp = porPagar().find(z => z.p.id === p.id);
+      return '<section class="caja si-ped"><div class="caja-t"><h2>🪑 Sillas</h2><span class="sub">' + (S.cant ? S.cant + ' silla' + mas(S.cant) : '') + '</span></div>'
+        + (cb ? '<p class="si-caben">A ' + (p.piezas && p.piezas.length > 1 ? 'estas mesas' : 'esta mesa') + ' (' + esc(cb.txt) + ') le caben <b>' + cb.comodas + ' sillas cómodas</b>' + (cb.max > cb.comodas ? ', hasta ' + cb.max + ' apretadas' : '') + '<small class="nota"> (con sillas sin brazos; al escoger la silla se calcula exacto)</small>.</p>' : '')
+        + (S.l.length ? '<ul class="hacer-l">' + S.l.map(linea).join('') + '</ul><p class="si-tot">Sillas: vendes en <b>' + pesos(S.venta) + '</b> · te cuestan ' + pesos(S.costo) + ' · ganas <b class="v">' + pesos(S.ganancia) + '</b></p>'
+          + (pp ? '<p class="aviso">Falta pagarle a Abraham ' + pesos(pp.falta) + ' <button class="b chico negro" data-si-pagar="' + esc(p.id) + '">Pagar</button></p>' : '')
+          : (cb ? '<p class="nota">Todavía no lleva sillas. Si las quiere, agrégalas y se suman al precio del pedido.</p>' : ''))
+        + '<button class="b ' + (S.l.length ? '' : 'negro ') + 'grande" data-si-add="' + esc(p.id) + '">＋ Agregar sillas</button></section>';
+    }
+    function enlazarPedido(p) {
+      $$('[data-si-add]').forEach(b => b.onclick = () => hojaSillas(M().ped(b.dataset.siAdd)));
+      $$('[data-si-ed]').forEach(b => b.onclick = () => { const x = N.sillasDe(p).l.find(z => z.id === b.dataset.siEd); if (x) hojaSillas(p, x); });
+      enlazarAlertas();
+    }
+
+    // ---------- hoja: agregar / cambiar sillas de un pedido ----------
+    function hojaSillas(p, x0) {
+      if (!p) return; const cat = catalogo(); if (!cat.length) return X.aviso('No hay sillas en la lista de Abraham.', true);
+      const cb0 = cabenPedido(p);
+      const d = x0 ? { modelo: x0.modelo, acabado: x0.acabado || '', color: x0.color || '', cant: String(x0.cant), precio: String(x0.precio), costo: String(x0.costo) }
+        : { modelo: '', acabado: '', color: '', cant: cb0 ? String(cb0.comodas) : '6', precio: '', costo: '', cantAuto: !!cb0 };
+      const pinta = h => {
+        const m = modelo(d.modelo), pr = m ? precios(m) : [], v = m ? (pr.find(z => z.acabado === d.acabado) || pr[0]) : null;
+        if (m && (!d.precio || d.auto)) { d.precio = String(v.venta); d.costo = String(v.costo); d.auto = true; }
+        if (m && !d.acabado && pr.length > 1) d.acabado = pr[0].acabado;
+        const cb = m ? cabenPedido(p, anchoS(m)) || cb0 : cb0; if (m && cb && d.cantAuto) d.cant = String(cb.comodas);
+        const cant = Math.max(0, Math.floor(num(d.cant))), venta = cant * num(d.precio), costo = cant * num(d.costo);
+        const cols = m ? coloresDe(m, d.acabado) : [];
+        $('.hoja-c', h.closest('.hoja')).innerHTML =
+          '<div class="campo">1 · ¿Qué silla?<div class="chips si-mods">' + cat.map(z => '<button data-mod="' + esc(z.id) + '"' + (z.id === d.modelo ? ' class="on"' : '') + '>' + foto(z) + '<span>' + esc(nomS(z)) + (z.alias ? ' <small>' + esc(z.alias) + '</small>' : '') + '</span><small>' + pesos(desde(z)) + ' · ganas ' + pesos(desde(z) - Math.min(...precios(z).map(q => num(q.costo)))) + '</small></button>').join('') + '</div></div>'
+          + (m ? (pr.length > 1 ? '<div class="campo">Acabado<div class="chips">' + pr.map(q => '<button data-acab="' + esc(q.acabado) + '"' + (q.acabado === d.acabado ? ' class="on"' : '') + '>' + esc(q.acabado) + '<small>' + pesos(q.venta) + '</small></button>').join('') + '</div></div>' : '')
+            + (cols.length ? '<div class="campo">2 · Color<div class="chips">' + cols.map(c => '<button data-col="' + esc(c) + '"' + (c === d.color ? ' class="on"' : '') + '>' + esc(c) + '</button>').join('') + '</div></div>' : '')
+            + '<div class="campo">3 · ¿Cuántas?' + (cb ? '<small class="si-hint">A la mesa le caben ' + cb.comodas + (m ? ' ' + esc(nomS(m)) : '') + ' cómodas' + (cb.max > cb.comodas ? ' (hasta ' + cb.max + ')' : '') + '</small>' : '')
+              + '<div class="chips">' + [...new Set([4, 6, 8, 10, 12].concat(cb ? [cb.comodas, cb.max] : []))].sort((a, b) => a - b).map(n => '<button data-cant="' + n + '"' + (String(n) === d.cant ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div><input id="si-cant" inputmode="numeric" value="' + esc(d.cant) + '"></div>'
+            + (m.cajaN ? '<p class="nota">Vienen en cajas de ' + m.cajaN + (cant % m.cajaN ? ': ' + cant + ' no es caja completa (' + Math.ceil(cant / m.cajaN) * m.cajaN + ' sí).' : '. ✓') + '</p>' : '')
+            + '<details class="plegable"><summary><span>Precio por silla</span><small>' + pesos(num(d.precio)) + ' venta · ' + pesos(num(d.costo)) + ' costo</small></summary><div class="pl-c"><div class="dos-i"><label class="campo">Se vende en (c/u)<input id="si-pre" inputmode="decimal" value="' + esc(d.precio) + '"></label><label class="campo">Nos cuesta (c/u)<input id="si-cos" inputmode="decimal" value="' + esc(d.costo) + '"></label></div><p class="nota">Ya vienen los precios de la lista. Cámbialos solo si cerraste otro precio con el cliente.</p></div></details>'
+            + '<div class="si-res"><div><span>El cliente paga</span><b>' + pesos(venta) + '</b></div><div><span>Te cuestan</span><b>' + pesos(costo) + '</b></div><div><span>Ganas</span><b class="' + (venta - costo >= 0 ? 'v' : 'r') + '">' + pesos(venta - costo) + '</b></div></div>'
+            + '<button class="b negro grande" id="si-ok"' + (cant > 0 ? '' : ' disabled') + '>' + (x0 ? 'Guardar cambios' : 'Agregar al pedido') + '</button>'
+            + (x0 ? '<button class="b rojo grande" id="si-del">Quitar estas sillas</button>' : '')
+          : '<p class="nota">Toca una silla. Debajo de cada una ves a cuánto se vende y cuánto ganas por silla.</p>');
+        const hc = $('.hoja-c', h.closest('.hoja'));
+        $$('[data-mod]', hc).forEach(b => b.onclick = () => { leer(hc); if (d.modelo !== b.dataset.mod) { d.modelo = b.dataset.mod; d.acabado = ''; d.color = ''; d.auto = true; d.precio = ''; } pinta(hc); });
+        $$('[data-acab]', hc).forEach(b => b.onclick = () => { leer(hc); d.acabado = b.dataset.acab; d.color = ''; d.auto = true; d.precio = ''; pinta(hc); });
+        $$('[data-col]', hc).forEach(b => b.onclick = () => { leer(hc); d.color = b.dataset.col; pinta(hc); });
+        $$('[data-cant]', hc).forEach(b => b.onclick = () => { leer(hc); d.cant = b.dataset.cant; d.cantAuto = false; pinta(hc); });
+        const ci = $('#si-cant', hc); if (ci) ci.onchange = () => { leer(hc); d.cantAuto = false; pinta(hc); };
+        ['#si-pre', '#si-cos'].forEach(s => { const i = $(s, hc); if (i) i.onchange = () => { leer(hc); d.auto = false; pinta(hc); }; });
+        if ($('#si-ok', hc)) $('#si-ok', hc).onclick = () => guardar(hc);
+        if ($('#si-del', hc)) $('#si-del', hc).onclick = async () => {
+          if (!await X.clave('Quitar sillas del pedido', [['Pedido', M().nomPedido(p)], ['Sillas', x0.cant + ' ' + (x0.nombre || '')], ['Precio del pedido baja', pesos(x0.venta)]])) return;
+          X.cerrarHoja(); await X.guardarYa(() => A.nodoPon('dinero/pedidos/' + p.id + '/sillas/' + x0.id, null), 'Sillas quitadas', 'Sillas · quitó ' + x0.cant + ' ' + (x0.nombre || '') + ' · ' + M().nomPedido(p));
+        };
+      };
+      const leer = hc => { const g = (s, k) => { const i = $(s, hc); if (i) d[k] = i.value.trim(); }; g('#si-cant', 'cant'); g('#si-pre', 'precio'); g('#si-cos', 'costo'); };
+      async function guardar(hc) {
+        leer(hc); const m = modelo(d.modelo), cant = Math.floor(num(d.cant));
+        if (!m || !(cant > 0)) return X.aviso('Elige la silla y cuántas.', true);
+        if (coloresDe(m, d.acabado).length > 1 && !d.color) return X.aviso('Elige el color.', true);
+        const x = { modelo: m.id, nombre: nomS(m), acabado: d.acabado || null, color: d.color || null, cant, precio: num(d.precio), costo: num(d.costo) };
+        if (!await X.clave(x0 ? 'Cambiar sillas' : 'Agregar sillas', [['Pedido', M().nomPedido(p)], ['Sillas', cant + ' ' + x.nombre + (x.color ? ' · ' + x.color : '')], ['El cliente paga', pesos(cant * x.precio) + ' (' + pesos(x.precio) + ' c/u)'], ['Te cuestan', pesos(cant * x.costo)], ['Ganas', pesos(cant * (x.precio - x.costo))]])) return;
+        X.cerrarHoja();
+        await X.guardarYa(() => x0 ? A.nodoCambia('dinero/pedidos/' + p.id + '/sillas/' + x0.id, x) : A.nodoPon('dinero/pedidos/' + p.id + '/sillas/' + nid(), Object.assign(x, { por: (X.me() || {}).nombre || '', creado: TS })),
+          x0 ? 'Sillas cambiadas' : 'Sillas agregadas al pedido ✓', 'Sillas · ' + (x0 ? 'cambió' : 'agregó') + ' ' + cant + ' ' + x.nombre + ' (' + pesos(cant * x.precio) + ') · ' + M().nomPedido(p));
+        if (location.hash !== '#p=' + p.id) location.hash = '#p=' + p.id;
+      }
+      X.hoja(x0 ? 'Cambiar sillas' : 'Sillas para ' + M().nomPedido(p), '', h => pinta(h));
+    }
+
+    // ---------- vender sillas: a un pedido que ya existe o a un cliente nuevo (solo sillas) ----------
+    function vender() {
+      const act = M().pedidos.filter(p => !p.cerrado).sort((a, b) => num(b.folio) - num(a.folio));
+      X.hoja('Vender sillas', '<div class="campo">¿Para qué pedido?<div class="chips">' + act.map(p => '<button data-vp="' + esc(p.id) + '">' + esc(M().nomPedido(p)) + '<small>' + (N.sillasDe(p).cant ? N.sillasDe(p).cant + ' sillas ya' : p.soloSillas ? 'solo sillas' : 'mesa') + '</small></button>').join('') + '</div></div>'
+        + '<h3 class="si-o">o</h3><button class="b negro grande" id="vs-nuevo">＋ Cliente nuevo: solo sillas</button><p class="nota">Si compra sillas y mesa, primero da de alta el pedido de la mesa y luego agrégale las sillas.</p>', h => {
+        $$('[data-vp]', h).forEach(b => b.onclick = () => { X.cerrarHoja(); const p = M().ped(b.dataset.vp); location.hash = '#p=' + p.id; setTimeout(() => hojaSillas(M().ped(p.id)), 60); });
+        $('#vs-nuevo', h).onclick = () => nuevoSolo();
+      });
+    }
+    function nuevoSolo() {
+      const d = { nombre: '', telefono: '', entrega: '' };
+      X.hoja('Cliente nuevo · solo sillas', '<label class="campo">1 · Nombre del cliente<input id="vs-n" maxlength="80" placeholder="Nombre"></label><label class="campo">2 · Teléfono<input id="vs-t" inputmode="tel" maxlength="20" placeholder="opcional"></label><label class="campo">3 · ¿Cuándo se le entregan?<input id="vs-e" type="date"></label><button class="b negro grande" id="vs-ok">Siguiente: escoger sillas</button>', h => {
+        $('#vs-n', h).focus();
+        $('#vs-ok', h).onclick = async () => {
+          d.nombre = $('#vs-n', h).value.trim(); d.telefono = $('#vs-t', h).value.trim(); d.entrega = $('#vs-e', h).value;
+          if (!d.nombre) return X.aviso('Escribe el nombre.', true); if (!d.entrega) return X.aviso('Pon la fecha de entrega.', true);
+          const folio = M().pedidos.reduce((m, p) => Math.max(m, num(p.folio)), 0) + 1, ya = M().clientes.find(c => (c.nombre || '').trim().toLowerCase() === d.nombre.toLowerCase());
+          if (!await X.clave('Nuevo pedido de sillas', [['Nº de pedido', String(folio)], ['Cliente', d.nombre + (ya ? ' (ya existe)' : ' (nuevo)')], ['Entrega', fC(d.entrega)]])) return;
+          X.cerrarHoja(); let id = null;
+          await X.guardarYa(async () => {
+            const cid = ya ? ya.id : await A.nodoAgrega('dinero/clientes', { nombre: d.nombre.slice(0, 80), telefono: d.telefono || null });
+            if (ya && d.telefono && !ya.telefono) await A.nodoCambia('dinero/clientes/' + cid, { telefono: d.telefono });
+            const me = X.me() || {};
+            id = await A.nodoAgrega('dinero/pedidos', { cliente: cid, folio, soloSillas: true, tipo: 'Sillas', fecha: hoy(), entrega: d.entrega, vendedor: me.nombre || 'Zury', cantidad: 1 });
+          }, 'Pedido #' + folio + ' creado', 'Alta de pedido #' + folio + ' (solo sillas) · ' + d.nombre);
+          if (id) { location.hash = '#p=' + id; setTimeout(() => hojaSillas(M().ped(id)), 80); }
+        };
+      });
+    }
+
+    // ---------- pantalla principal de Sillas ----------
+    function vista() {
+      const T = todas(), act = T.filter(x => !x.p.cerrado || x.estado !== 'entregadas'), venta = act.reduce((a, x) => a + x.venta, 0), gan = act.reduce((a, x) => a + x.venta - x.costoT, 0), pp = porPagar().reduce((a, x) => a + x.falta, 0);
+      const mes = hoy().slice(0, 7), delMes = T.filter(x => (x.p.fecha || '').slice(0, 7) === mes);
+      X.main().innerHTML = X.tit('Sillas', 'De Abraham · lo que compramos, vendemos y entregamos', '<button class="b negro" id="si-vender">＋ Vender sillas</button>')
+        + '<nav class="tabs"><a href="#pedidos">Pedidos</a><a href="#pedidos/solicitudes">Solicitudes</a><a href="#pedidos/clientes">Clientes</a><a href="#pedidos/deudas">Deudas</a><a href="#sillas" class="on">Sillas</a></nav>'
+        + '<section class="kpis cuatro">' + X.kpi('Sillas en pedidos', String(act.reduce((a, x) => a + x.cant, 0)), '', delMes.length ? delMes.reduce((a, x) => a + x.cant, 0) + ' vendidas este mes' : '') + X.kpi('Se venden en', pesos(venta)) + X.kpi('Ganancia', pesos(gan), 'v') + X.kpi('Falta pagar a Abraham', pesos(pp), pp ? 'r' : '') + '</section>'
+        + alertasHTML()
+        + calcHTML()
+        + X.plegable('Lista de precios', catalogo().length + ' sillas', listaHTML(), false)
+        + X.plegable('Todas las ventas de sillas', T.length + '', T.length ? '<div class="lista">' + T.slice().sort((a, b) => (b.p.fecha || '').localeCompare(a.p.fecha || '')).map(x => '<a class="fila fila-a" href="#p=' + esc(x.p.id) + '"><span class="fila-c"><b>' + x.cant + ' ' + esc(x.nombre || '') + (x.color ? ' · ' + esc(x.color) : '') + '</b><small>' + esc(M().nomPedido(x.p)) + (x.p.fecha ? ' · ' + fC(x.p.fecha) : '') + '</small></span><span class="fila-d">' + X.pill(ESTP[x.estado][0], ESTP[x.estado][1]) + '<small>' + pesos(x.venta) + ' · ganas ' + pesos(x.venta - x.costoT) + '</small></span></a>').join('') + '</div>' : X.vacioTxt('Todavía no se ha vendido ninguna silla. Toca «＋ Vender sillas» o entra a un pedido y toca «＋ Agregar sillas».'));
+      $('#si-vender').onclick = vender; enlazarAlertas(); enlazarCalc(); enlazarLista();
+    }
+
+    // calculadora: forma + medidas → cuántas caben, y cuánto sale cada silla para esa mesa
+    let C0 = { forma: 'Rectangular', L: '', W: '' };
+    function calcHTML() {
+      return '<section class="caja si-calc"><h2>🧮 ¿Cuántas sillas le caben?</h2><div class="chips" id="cl-f">' + ['Rectangular', 'Redonda', 'Cuadrada', 'Ovalada'].map(f => '<button data-cf="' + f + '"' + (f === C0.forma ? ' class="on"' : '') + '>' + f + '</button>').join('') + '</div>'
+        + '<div class="dos-i"><label class="campo">' + (C0.forma === 'Redonda' ? 'Diámetro (cm)' : 'Largo (cm)') + '<input id="cl-l" inputmode="decimal" value="' + esc(C0.L) + '" placeholder="ej. 240"></label>' + (C0.forma === 'Redonda' || C0.forma === 'Cuadrada' ? '' : '<label class="campo">Ancho (cm)<input id="cl-w" inputmode="decimal" value="' + esc(C0.W) + '" placeholder="ej. 110"></label>') + '</div><div id="cl-r"></div></section>';
+    }
+    function pintarCalc() {
+      const r = $('#cl-r'); if (!r) return; let L = num(C0.L); if (L > 0 && L < 4) L = Math.round(L * 100); let W = C0.forma === 'Redonda' || C0.forma === 'Cuadrada' ? L : num(C0.W); if (W > 0 && W < 4) W = Math.round(W * 100);
+      if (!L || !W) { r.innerHTML = '<p class="nota">Pon la medida de la mesa.</p>'; return; }
+      const base = N.sillasCaben(C0.forma, L, W, 50);
+      r.innerHTML = '<p class="si-caben">Le caben <b>' + base.comodas + ' sillas cómodas</b>' + (base.max > base.comodas ? ', hasta ' + base.max + ' apretadas' : '') + '.</p>'
+        + '<div class="tabla"><table><thead><tr><th>Silla</th><th>Caben</th><th>El cliente paga</th><th>Te cuestan</th><th>Ganas</th></tr></thead><tbody>'
+        + catalogo().map(m => { const c = N.sillasCaben(C0.forma, L, W, anchoS(m)), v = precios(m).slice().sort((a, b) => num(a.venta) - num(b.venta))[0], n = c.comodas;
+          return '<tr><td><b>' + esc(nomS(m)) + '</b>' + (v.acabado ? ' <small>' + esc(v.acabado) + '</small>' : '') + '</td><td>' + n + (c.max > n ? '–' + c.max : '') + '</td><td>' + pesos(n * v.venta) + '</td><td>' + pesos(n * v.costo) + '</td><td class="v">' + pesos(n * (v.venta - v.costo)) + '</td></tr>'; }).join('')
+        + '</tbody></table></div><p class="nota">Cuenta un lugar de 60 cm por silla (más si la silla es ancha o con brazos). Las sillas con brazos caben menos.</p>';
+    }
+    function enlazarCalc() {
+      $$('[data-cf]').forEach(b => b.onclick = () => { C0.forma = b.dataset.cf; const s = $('.si-calc'); s.outerHTML = calcHTML(); enlazarCalc(); });
+      ['#cl-l', '#cl-w'].forEach(s => { const i = $(s); if (i) i.oninput = () => { C0[s === '#cl-l' ? 'L' : 'W'] = i.value; pintarCalc(); }; });
+      pintarCalc();
+    }
+
+    // lista de precios (editable con clave)
+    function listaHTML() {
+      return '<p class="nota">' + esc(((D().proveedor || {}).abraham || {}).preciosNota || 'Costo = lo que nos cobra Abraham. Venta = precio al cliente.') + '</p><div class="tabla"><table><thead><tr><th>Silla</th><th>Acabado</th><th>Nos cuesta</th><th>Vendemos</th><th>Ganamos</th><th></th></tr></thead><tbody>'
+        + catalogo().map(m => precios(m).map((v, i) => '<tr><td>' + (i ? '' : '<b>' + esc(nomS(m)) + '</b>' + (m.alias ? '<br><small>' + esc(m.alias) + '</small>' : '') + (m.cajaN ? '<br><small>caja de ' + m.cajaN + '</small>' : '')) + '</td><td>' + esc(v.acabado || '—') + '</td><td>' + pesos(v.costo) + '</td><td><b>' + pesos(v.venta) + '</b></td><td class="v">' + pesos(v.venta - v.costo) + '</td><td>' + (i ? '' : '<button class="lnk" data-si-pr="' + esc(m.id) + '">Cambiar</button>') + '</td></tr>').join('')).join('')
+        + '</tbody></table></div>';
+    }
+    function enlazarLista() {
+      $$('[data-si-pr]').forEach(b => b.onclick = () => {
+        const m = modelo(b.dataset.siPr), pr = precios(m).map(v => Object.assign({}, v));
+        X.hoja('Precio · ' + nomS(m), pr.map((v, i) => (v.acabado ? '<h3>' + esc(v.acabado) + '</h3>' : '') + '<div class="dos-i"><label class="campo">Nos cuesta<input data-pc="' + i + '" inputmode="decimal" value="' + v.costo + '"></label><label class="campo">Vendemos en<input data-pv="' + i + '" inputmode="decimal" value="' + v.venta + '"></label></div>').join('') + '<button class="b negro grande" id="pr-ok">Guardar</button><p class="nota">Las sillas que ya están en un pedido se quedan con su precio. El cambio vale para lo nuevo.</p>', h => {
+          $('#pr-ok', h).onclick = async () => {
+            pr.forEach((v, i) => { v.costo = num($('[data-pc="' + i + '"]', h).value); v.venta = num($('[data-pv="' + i + '"]', h).value); });
+            if (pr.some(v => !(v.costo > 0) || !(v.venta > 0))) return X.aviso('Pon los dos precios.', true);
+            if (!await X.clave('Cambiar precio de ' + nomS(m), pr.map(v => [(v.acabado || 'Precio'), pesos(v.costo) + ' → se vende en ' + pesos(v.venta)]))) return;
+            X.cerrarHoja(); await X.guardarYa(() => A.nodoPon('dinero/proveedor/abraham/items/' + m.id + '/precios', pr), 'Precio guardado', 'Sillas · cambió precio de ' + nomS(m));
+          };
+        });
+      });
+    }
+
+    function ruta(h) { return vista(); }
+    return { ruta, vista, alertasHTML, enlazarAlertas, seccionPedido, enlazarPedido, hojaSillas, vender, cabenPedido, pendientes };
+  };
+})(window);
+
+;
 /* DKAS · Admin nuevo (pantallas). Menú: Dashboard · Pedidos · Piedras · Dinero · Ajustes (Piedras vive en piedras.js). Todo sale de DKAS_N (nucleo.js).
    Rutas: #inicio · #pedidos · #pedidos/clientes · #pedidos/deudas · #p=<pedido> · #c=<cliente> · #d=<deuda> · #dinero · #sobrantes · #ajustes */
 (function () {
@@ -1772,7 +2064,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   const cls = n => n > 0 ? 'v' : n < 0 ? 'r' : '';
   const otra = (v, o) => (v === 'Otra' || v === 'Otro') && o ? o : v;
   const CLAVE = '55'; // confirma lo importante; no es seguridad (está en el código de la página)
-  let me = null, D = {}, M = null, piezas = [], main = null, PZ = null;
+  let me = null, D = {}, M = null, piezas = [], main = null, PZ = null, SI = null;
 
   // ---------- arranque y datos ----------
   async function arrancar() {
@@ -1788,6 +2080,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     if (!me) return login();
     if (!me.nombre) return nombre();
     if (!PZ) PZ = window.DKAS_PIEDRAS_MOD({ N, A, esc, pesos, fC, hoy, $, $$, M: () => M, D: () => D, me: () => me, main: () => main, piezas: () => piezas, tit, kpi, pill, plegable, vacioTxt, hoja, cerrarHoja, clave, guardarYa, aviso, alta, ocupado, libPDF, imgData, bajar, sinRaros });
+    if (!SI) SI = window.DKAS_SILLAS_MOD({ N, A, esc, pesos, fC, hoy, $, $$, M: () => M, D: () => D, me: () => me, main: () => main, tit, kpi, pill, plegable, vacioTxt, hoja, cerrarHoja, clave, guardarYa, aviso, registrar });
     document.body.classList.add('dentro');
     main.innerHTML = '<p class="cargando">Cargando…</p>';
     await cargar(); if (!location.hash) history.replaceState(null, '', '#inicio'); ruta();
@@ -1863,7 +2156,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   }
   function ruta(quieto) {
     if (!M) return;
-    const h = location.hash.slice(1) || 'inicio', sec = /^v\//.test(h) ? seccionVieja(h.slice(2)) : /^piedras|^sobrantes|^pedidos\/sobrantes/.test(h) ? 'piedras' : h === 'proveedor' ? 'ajustes' : /^p=|^c=|^d=|^pedidos/.test(h) ? 'pedidos' : MENU.some(m => m[0] === h) ? h : 'inicio';
+    const h = location.hash.slice(1) || 'inicio', sec = /^v\//.test(h) ? seccionVieja(h.slice(2)) : /^piedras|^sobrantes|^pedidos\/sobrantes/.test(h) ? 'piedras' : h === 'proveedor' ? 'ajustes' : /^p=|^c=|^d=|^pedidos|^sillas/.test(h) ? 'pedidos' : MENU.some(m => m[0] === h) ? h : 'inicio';
     menu(sec); if (!quieto) window.scrollTo(0, 0);
     setTimeout(pintarSync, 0);
     if (/^v\//.test(h)) return viejo(h.slice(2));
@@ -1878,6 +2171,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     if (h === 'pedidos/solicitudes') return solicitudes();
     if (h === 'pedidos/sobrantes' || h === 'sobrantes') { location.replace('#piedras'); return; }
     if (/^piedras/.test(h)) return PZ.ruta(h);
+    if (/^sillas/.test(h)) return SI.ruta(h);
     if (/^p=/.test(h)) { const p = M.ped(h.slice(2)); return p ? pedido(p) : pedidos('pedidos'); }
     if (/^c=/.test(h)) { const c = M.cli(h.slice(2)); return c ? cliente(c) : pedidos('clientes'); }
     if (/^d=/.test(h)) { const x = M.deu(h.slice(2)); return x ? deuda(x) : pedidos('deudas'); }
@@ -1898,6 +2192,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   const medMesa = x => num(x.w) && num(x.h) ? num(x.w) + ' × ' + num(x.h) : 'Ø ' + num(x.d);
   const mesaTxt = x => [x.n || 'Mesa', medMesa(x) + (num(x.a) ? ' cm × ' + num(x.a) + ' alto' : '') + ' cm', x.piedra ? 'piedra ' + x.piedra : ''].filter(Boolean).join(' · ');
   const piezaTxt = p => {
+    if (p.soloSillas) { const S = N.sillasDe(p); return S.l.length ? 'Solo sillas: ' + S.l.map(x => x.cant + ' ' + (x.nombre || '')).join(' + ') : 'Solo sillas (falta escogerlas)'; }
     if ((p.piezas || []).length) return p.piezas.length + ' mesas: ' + p.piezas.map(x => (x.n || 'mesa').toLowerCase() + ' ' + medMesa(x).replace(/ /g, '') + (num(x.a) ? '×' + num(x.a) : '') + (x.piedra ? ' ' + x.piedra.toLowerCase() : '')).join(' · ') + (p.base ? ' · base ' + otra(p.base, p.baseOtra).toLowerCase() : '');
     const med = p.forma === 'Redonda' ? (num(p.largo) ? 'Ø' + num(p.largo) : '') : (num(p.largo) ? num(p.largo) + '×' + num(p.ancho) : '');
     return [num(p.cantidad) > 1 ? num(p.cantidad) + '×' : '', otra(p.tipo, p.tipoOtra) || '', p.forma ? p.forma.toLowerCase() : '', med ? med + ' cm' : '', otra(p.color, p.colorOtra) || '', p.base ? '· base ' + otra(p.base, p.baseOtra).toLowerCase() : ''].filter(Boolean).join(' ') || 'Falta decir qué mesa es';
@@ -1935,7 +2230,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       + (S.consejos.length ? plegable('💡 Consejos del socio', S.consejos.length + '', '<ul class="consejos">' + S.consejos.map(c => '<li><b>' + esc(c.t) + '</b><small>' + esc(c.d) + '</small></li>').join('') + '</ul>', true) : '')
       + (S.raros.length ? plegable('⚠ Cosas raras', S.raros.length + '', '<p class="nota">Datos que no concuerdan. Tócalos para revisarlos.</p><ul class="nocuadra">' + S.raros.map(itemNoCuadra).join('') + '</ul>', false, 'mal') : '')
       + (sem.length ? plegable('Esta semana', sem.length + '', '<ul class="agenda">' + sem.map(itemAgenda).join('') + '</ul>') : '');
-    { const al = PZ.alertasHTML(true), so = $('.socio'); if (al && so) { so.insertAdjacentHTML('afterend', al); PZ.enlazarAlertas(); } }
+    { const al = PZ.alertasHTML(true) + SI.alertasHTML(true), so = $('.socio'); if (al && so) { so.insertAdjacentHTML('afterend', al); PZ.enlazarAlertas(); SI.enlazarAlertas(); } }
     $('#r-din').onclick = () => registrar(); $('#r-ped').onclick = () => alta();
     $('#x-todo').onclick = () => hoja('Exportar todo', '<p class="nota">Todo lo del sistema en un archivo, para los socios.</p><button class="b negro grande" id="x-pdf">PDF</button><button class="b grande" id="x-xls">Excel</button>', h => { $('#x-pdf', h).onclick = () => { cerrarHoja(); pdfGeneral(); }; $('#x-xls', h).onclick = () => { cerrarHoja(); xlsGeneral(); }; });
     $('#ag-n').onclick = () => tarea(); $('#cuadre').onclick = () => cuadrarBanco();
@@ -2158,7 +2453,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   // ================= PEDIDOS =================
   function filaPedido(p, s) {
     s = s || M.statsPedido(p); const c = M.cli(p.cliente) || {}, col = colorEstado(p, s), sig = s.actual;
-    const rapido = !p.cerrado && sig ? (['anticipo', 'liquidado'].includes(sig.k) ? '<button class="b chico" data-cobrar="' + esc(p.id) + '">Cobrar</button>' : '<button class="b chico" data-rap="' + esc(p.id) + '" data-k="' + sig.k + '">✓ ' + esc(sig.n) + '</button>') : '';
+    const rapido = !p.cerrado && sig && !(p.soloSillas && ['placa', 'base', 'armado'].includes(sig.k)) ? (['anticipo', 'liquidado'].includes(sig.k) ? '<button class="b chico" data-cobrar="' + esc(p.id) + '">Cobrar</button>' : '<button class="b chico" data-rap="' + esc(p.id) + '" data-k="' + sig.k + '">✓ ' + esc(sig.n) + '</button>') : '';
     return '<div class="fila ' + (p.cerrado ? 'fin' : '') + '"><a href="#p=' + esc(p.id) + '" class="fila-a"><span class="folio">#' + esc(p.folio || '—') + '</span><span class="fila-c"><b>' + esc(c.nombre || 'Sin cliente') + '</b><small>' + esc(piezaTxt(p)) + '</small>'
       + '<span class="puntos">' + s.pasos.map(x => '<i class="' + (x.done ? 'si' : '') + '" title="' + esc(x.n) + '"></i>').join('') + '</span></span>'
       + '<span class="fila-d"><em class="pill ' + col + '">' + esc(s.estado) + '</em><small>' + (p.entrega ? 'Entrega ' + fC(p.entrega) : '<span class="a">sin entrega</span>') + '</small><small>' + (s.precio ? (s.porCobrar > 0 ? 'Debe <b>' + pesos(s.porCobrar) + '</b>' : '<span class="v">Pagado</span>') : '<span class="a">sin precio</span>') + '</small></span></a>'
@@ -2170,7 +2465,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   }
   function pedidos(tab) {
     const T = M.totales();
-    const tabs = '<nav class="tabs">' + [['pedidos', 'Pedidos', T.act.length], ['solicitudes', 'Solicitudes', solicitudesN()], ['clientes', 'Clientes', M.clientes.length], ['deudas', 'Deudas', M.deudas.length]].map(([k, t, n]) => '<a href="#pedidos' + (k === 'pedidos' ? '' : '/' + k) + '"' + (k === tab ? ' class="on"' : '') + '>' + t + ' <small>' + n + '</small></a>').join('') + '</nav>';
+    const tabs = '<nav class="tabs">' + [['pedidos', 'Pedidos', T.act.length], ['solicitudes', 'Solicitudes', solicitudesN()], ['clientes', 'Clientes', M.clientes.length], ['deudas', 'Deudas', M.deudas.length], ['sillas', 'Sillas', SI.pendientes().length || '']].map(([k, t, n]) => '<a href="' + (k === 'sillas' ? '#sillas' : '#pedidos' + (k === 'pedidos' ? '' : '/' + k)) + '"' + (k === tab ? ' class="on"' : '') + '>' + t + ' <small>' + n + '</small></a>').join('') + '</nav>';
     if (tab === 'clientes') {
       const l = M.clientes.map(c => [c, M.statsCliente(c)]).sort((a, b) => b[1].activos - a[1].activos || (a[0].nombre || '').localeCompare(b[0].nombre || ''));
       main.innerHTML = tit('Pedidos', '', '<button class="b negro" id="nuevo">＋ Nuevo</button>') + tabs
@@ -2238,7 +2533,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   function pedido(p) {
     const s = M.statsPedido(p), c = M.cli(p.cliente) || {}, cs = M.statsCliente(c), fin = s.pasos[5].done && s.pasos[6].done;
     const filas = N.COST.map(([k, n]) => { const e = !vacio((p.costos || {})[k]) ? num(p.costos[k]) : null, r = s.real[k]; if (e == null && !r) return ''; const d = r - (e || 0);
-      return '<tr><td>' + esc(n) + '</td><td>' + (e != null ? pesos(e) : '<span class="a">pendiente</span>') + '</td><td>' + (r ? pesos(r) : '—') + '</td><td class="' + (e != null && r ? (d > 0 ? 'r' : 'v') : '') + '">' + (e != null && r ? (d > 0 ? '+' : '') + pesos(d) : e != null ? 'por gastar' : '') + '</td></tr>'; }).join('');
+      return '<tr><td>' + esc(n) + '</td><td>' + (e != null ? pesos(e) : '<span class="a">pendiente</span>') + '</td><td>' + (r ? pesos(r) : '—') + '</td><td class="' + (e != null && r ? (d > 0 ? 'r' : 'v') : '') + '">' + (e != null && r ? (d > 0 ? '+' : '') + pesos(d) : e != null ? 'por gastar' : '') + '</td></tr>'; }).join('')
+      + (s.sillas.costo || s.real.sillas ? (() => { const e = s.sillas.costo, r = s.real.sillas || 0, d = r - e; return '<tr><td>Sillas (Abraham)</td><td>' + pesos(e) + '</td><td>' + (r ? pesos(r) : '—') + '</td><td class="' + (r ? (d > 0 ? 'r' : 'v') : '') + '">' + (r ? (d > 0 ? '+' : '') + pesos(d) : 'por pagar') + '</td></tr>'; })() : '');
     const deDonde = Object.entries(s.deDonde), aOtros = Object.entries(s.aOtros);
     const nc = M.noCuadra().filter(x => x.ref && x.ref.pedido === p.id);
     const tablaCostos = filas ? '<div class="tabla"><table><thead><tr><th>Concepto</th><th>Estimado</th><th>Real</th><th>Dif.</th></tr></thead><tbody>' + filas + '</tbody><tfoot><tr><td>Total</td><td>' + (s.costo ? pesos(s.costo) : '—') + '</td><td>' + pesos(s.sal) + '</td><td class="' + (s.costo && s.sal > s.costo ? 'r' : '') + '">' + (s.costo ? (s.sal > s.costo ? '+' : '') + pesos(s.sal - s.costo) : '—') + '</td></tr></tfoot></table></div>' : vacioTxt('Sin costos todavía.');
@@ -2247,11 +2543,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     main.innerHTML = '<a class="volver" href="#pedidos">‹ Pedidos</a>'
       + tit(esc(c.nombre || 'Sin cliente') + ' <span class="folio">#' + esc(p.folio || '—') + '</span>', esc(piezaTxt(p)) + (p.entrega ? ' · entrega ' + fC(p.entrega) : ''), '<div class="tit-b"><button class="b negro" id="reg">＋ Dinero</button><button class="b" id="mas">•••</button></div>')
       + (s.fallas.length ? '<p class="aviso r">⚠ Reposición por falla: ' + esc(s.fallas[s.fallas.length - 1].motivo || '') + ' (' + fC(s.fallas[s.fallas.length - 1].fecha) + ') · pérdida ' + pesos(s.perdida) + '</p>' : '')
-      + PZ.avisoPedido(p)
-      + '<section class="kpis cuatro">' + kpi('Precio', s.precio ? pesos(s.precio) : 'Pendiente', s.precio ? '' : 'a') + kpi('Pagó', pesos(s.ent), 'v') + kpi('Debe', s.porCobrar != null ? pesos(Math.max(s.porCobrar, 0)) : '—', s.porCobrar > 0 ? 'r' : '') + kpi('Ganancia', s.ganancia != null ? pesos(s.ganancia) : '—', s.ganancia != null ? cls(s.ganancia) : '', s.margen != null ? pct(s.margen) : '') + '</section>'
+      + (p.soloSillas ? '' : PZ.avisoPedido(p))
+      + '<section class="kpis cuatro">' + kpi('Precio', s.precio ? pesos(s.precio) : 'Pendiente', s.precio ? '' : 'a', s.sillas.venta && !p.soloSillas ? 'mesa ' + pesos(num(p.precio)) + ' + sillas ' + pesos(s.sillas.venta) : '') + kpi('Pagó', pesos(s.ent), 'v') + kpi('Debe', s.porCobrar != null ? pesos(Math.max(s.porCobrar, 0)) : '—', s.porCobrar > 0 ? 'r' : '') + kpi('Ganancia', s.ganancia != null ? pesos(s.ganancia) : '—', s.ganancia != null ? cls(s.ganancia) : '', s.margen != null ? pct(s.margen) : '') + '</section>'
+      + (p.soloSillas ? SI.seccionPedido(p) : '')
       + '<section class="caja seg ' + (p.cerrado ? 'ok' : '') + '"><div class="caja-t"><h2>' + (p.cerrado ? 'Finalizado ✓' : esc(s.estado)) + '</h2><span class="sub">' + s.hechos + ' de 7</span></div>'
         + '<ol class="cola">' + s.pasos.map((x, i) => '<li class="' + (x.done ? 'si' : '') + (s.actual === x ? ' ya' : '') + '"><i>' + (x.done ? '✓' : i + 1) + '</i><span><b>' + esc(x.n) + '</b><small>' + (x.done ? (x.fecha ? fC(x.fecha) : 'hecho') : 'pendiente') + '</small></span>'
-          + (p.cerrado || (x.done && !(p.pasos || {})[x.k]) ? '' : x.auto ? (x.k === 'pedido' ? '' : '<button class="b chico" data-cob="1">Cobrar</button>') : '<button class="b chico" data-paso="' + x.k + '">' + ((p.pasos || {})[x.k] ? 'Quitar' : x.done ? 'Fecha' : 'Marcar') + '</button>') + '</li>').join('') + '</ol>'
+          + (p.cerrado || (x.done && !(p.pasos || {})[x.k]) ? '' : x.auto ? (['anticipo', 'liquidado'].includes(x.k) ? '<button class="b chico" data-cob="1">Cobrar</button>' : '') : '<button class="b chico" data-paso="' + x.k + '">' + ((p.pasos || {})[x.k] ? 'Quitar' : x.done ? 'Fecha' : 'Marcar') + '</button>') + '</li>').join('') + '</ol>'
         + (p.cerrado ? '<button class="b" id="reabrir">Reabrir pedido</button>' : fin ? '<button class="b verde grande" id="finalizar">Finalizar pedido ✓</button>' : '') + '</section>'
       + ((p.piezas || []).length ? '<section class="caja"><div class="caja-t"><h2>Las mesas de este pedido</h2><span class="sub">' + p.piezas.length + '</span></div><ol class="cola">' + p.piezas.map((x, i) => '<li><i>' + (i + 1) + '</i><span><b>' + esc(x.n || 'Mesa') + ' · ' + medMesa(x) + ' cm' + (num(x.a) ? ' × ' + num(x.a) + ' cm de alto' : '') + '</b><small>Piedra: ' + esc(x.piedra || 'pendiente') + '</small></span></li>').join('') + '</ol></section>' : '')
       + (s.pend.length ? plegable('Datos pendientes', s.pend.length + '', '<p class="a">' + s.pend.map(esc).join(' · ') + '</p><button class="b chico" data-edit2="1">Completar</button>', false, 'pend') : '')
@@ -2262,7 +2559,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       + plegable('Formato de pedido', '', specsHTML(p, c) + '<button class="b chico" id="fp" style="margin-top:12px">PDF del formato</button>')
       + (p.notas ? plegable('Notas', '', '<p class="notas">' + esc(p.notas) + '</p>') : '')
       + (cs.frecuente ? plegable('Cliente frecuente', cs.ps.length + ' pedidos', '<p>Pagó ' + pesos(cs.pagado) + ' en total · debe ' + pesos(cs.debe) + '. <a class="lnk" href="#c=' + esc(c.id) + '">Ver su perfil</a></p>') : '')
-      + PZ.seccionPedido(p);
+      + (p.soloSillas ? '' : SI.seccionPedido(p) + PZ.seccionPedido(p));
     $('#mas').onclick = () => hoja('Más opciones', '<button class="b grande" id="o-ed">Editar pedido</button><button class="b grande" id="o-fp">PDF del formato de pedido</button>' + (p.cerrado ? '' : '<button class="b rojo-b grande" id="o-fa">⚠ Falla técnica / reponer</button>') + (s.fallas.length ? '<button class="b grande" id="o-sob">Guardar pedazos rotos como sobrante</button>' : ''), h => {
       $('#o-ed', h).onclick = () => { cerrarHoja(); alta(p); }; $('#o-fp', h).onclick = () => { cerrarHoja(); pdfFormato(p); };
       if ($('#o-fa', h)) $('#o-fa', h).onclick = () => { cerrarHoja(); hojaFalla(p, s); }; if ($('#o-sob', h)) $('#o-sob', h).onclick = () => { cerrarHoja(); PZ.agregar(null, { tipo: 'sobrante', piedra: otra(p.color, p.colorOtra) || '', pedido: p.id }); }; });
@@ -2272,7 +2569,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     $('#fp').onclick = () => pdfFormato(p);
     if ($('#finalizar')) $('#finalizar').onclick = async () => { if (!await clave('Finalizar pedido', [['Pedido', M.nomPedido(p)], ['Cobrado', pesos(s.ent)], ['Gastado', pesos(s.sal)], ['Ganancia real', pesos(s.ent - s.sal)]])) return; await guardarYa(() => A.nodoCambia('dinero/pedidos/' + p.id, { cerrado: true }), 'Pedido finalizado', 'Finalizó ' + M.nomPedido(p)); };
     if ($('#reabrir')) $('#reabrir').onclick = async () => { if (!await clave('Reabrir pedido', [['Pedido', M.nomPedido(p)]])) return; await guardarYa(() => A.nodoCambia('dinero/pedidos/' + p.id, { cerrado: false }), 'Pedido reabierto', 'Reabrió ' + M.nomPedido(p)); };
-    enlazarMovs(); enlazarNC(); PZ.enlazarPedido(p); PZ.enlazarAlertas();
+    enlazarMovs(); enlazarNC(); PZ.enlazarPedido(p); PZ.enlazarAlertas(); SI.enlazarPedido(p);
   }
   function hojaFalla(p, s) {
     let motivo = '', paga = 'Por definir', base = false;
@@ -2299,7 +2596,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const P = Object.assign({}, p.pasos || {}), quitar = !!P[k], n = (C.PASOS.find(x => x[0] === k) || [, k])[1];
     if (!await clave(quitar ? 'Desmarcar paso' : 'Marcar paso', [['Pedido', M.nomPedido(p)], ['Paso', n], ['Fecha', quitar ? 'se quita' : fC(hoy())]])) return;
     if (quitar) delete P[k]; else P[k] = hoy();
-    await guardarYa(() => A.nodoPon('dinero/pedidos/' + p.id + '/pasos', Object.keys(P).length ? P : null), n + (quitar ? ' desmarcado' : ' ✓'), (quitar ? 'Desmarcó ' : 'Marcó ') + n + ' · ' + M.nomPedido(p));
+    const conSillas = k === 'entregado' && !quitar ? N.sillasDe(p).llegaron : [];
+    await guardarYa(async () => { await A.nodoPon('dinero/pedidos/' + p.id + '/pasos', Object.keys(P).length ? P : null); for (const x of conSillas) await A.nodoPon('dinero/pedidos/' + p.id + '/sillas/' + x.id + '/entregadas', hoy()); }, n + (quitar ? ' desmarcado' : ' ✓'), (quitar ? 'Desmarcó ' : 'Marcó ') + n + ' · ' + M.nomPedido(p));
   }
   function specs(p, c) {
     const P_ = v => vacio(v) ? 'pendiente' : String(v);
@@ -2363,7 +2661,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
   const spec = (x, k) => { const it = (x.items || [])[0] || {}; const f = (it.specs || []).find(z => z[0] === k); return f ? f[1] : ''; };
   async function solicitudes() {
     const T = M.totales();
-    const tabs = '<nav class="tabs">' + [['pedidos', 'Pedidos', T.act.length], ['solicitudes', 'Solicitudes', ''], ['clientes', 'Clientes', M.clientes.length], ['deudas', 'Deudas', M.deudas.length]].map(([k, t, n]) => '<a href="#pedidos' + (k === 'pedidos' ? '' : '/' + k) + '"' + (k === 'solicitudes' ? ' class="on"' : '') + '>' + t + (n !== '' ? ' <small>' + n + '</small>' : '') + '</a>').join('') + '</nav>';
+    const tabs = '<nav class="tabs">' + [['pedidos', 'Pedidos', T.act.length], ['solicitudes', 'Solicitudes', ''], ['clientes', 'Clientes', M.clientes.length], ['deudas', 'Deudas', M.deudas.length], ['sillas', 'Sillas', SI.pendientes().length || '']].map(([k, t, n]) => '<a href="' + (k === 'sillas' ? '#sillas' : '#pedidos' + (k === 'pedidos' ? '' : '/' + k)) + '"' + (k === 'solicitudes' ? ' class="on"' : '') + '>' + t + (n !== '' ? ' <small>' + n + '</small>' : '') + '</a>').join('') + '</nav>';
     main.innerHTML = tit('Pedidos', '') + tabs + '<div class="chips filtros" id="fs">' + [['nuevo', 'Por cotizar'], ['cotizado', 'Esperan respuesta'], ['todas', 'Todas']].map(([k, t]) => '<button data-v="' + k + '"' + (filSol === k ? ' class="on"' : '') + '>' + t + '</button>').join('') + '<a class="b chico" href="#v/clientes">Por aprobar y diseños ›</a></div><section class="caja"><div class="lista" id="sl"><p class="cargando">Cargando…</p></div></section>';
     $$('#fs [data-v]').forEach(b => b.onclick = () => { filSol = b.dataset.v; $$('#fs [data-v]').forEach(o => o.classList.toggle('on', o === b)); pintar(); });
     try { SOL = await A.listar(); } catch (e) { $('#sl').innerHTML = '<p class="err">No se pudieron cargar: ' + esc(e.message) + '</p>'; return; }
@@ -2505,14 +2803,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const tarjeta = x => plegable(esc(x.nombre), 'desde ' + pesos(x.costo) + ' · ' + esc(x.cod), '<p class="nota">' + esc(x.desc || '') + '</p><p><b>Medida:</b> ' + esc(x.med || '') + (x.mat ? '<br><b>Material:</b> ' + esc(x.mat) : '') + (x.caja ? '<br><b>Caja:</b> ' + esc(x.caja) : '') + '<br><b>Colores:</b> ' + esc((x.colores || []).join(' · ')) + '</p>' + tabla(x) + (x.porConfirmar ? '<p class="nota">⚠ ' + esc(x.porConfirmar) + '</p>' : ''));
     const grupo = (t, f) => { const l = its.filter(f); return l.length ? '<h2 class="pr-tit">' + t + ' <small>' + l.length + '</small></h2>' + l.map(tarjeta).join('') : ''; };
     main.innerHTML = tit('Sillas y mesas de Abraham', 'Lo que nos cobra Abraham por pieza. En la página no sale ningún precio.')
-      + (its.length ? grupo('Mesas listas para entrega', x => x.tipo !== 'silla') + grupo('Sillas', x => x.tipo === 'silla') + '<p class="nota">Precio sugerido = lo que cuesta × 1.6. Mínimo = lo que cuesta + 30%. El flete va aparte.</p>' : vacioTxt('Todavía no hay productos del proveedor.'));
+      + (its.length ? grupo('Mesas listas para entrega', x => x.tipo !== 'silla') + '<a class="mn-link" href="#sillas"><b>🪑</b><span>Las sillas (precios, ventas, entregas) ya están en Pedidos → Sillas</span><i>›</i></a>' + '<p class="nota">Precio sugerido = lo que cuesta × 1.6. Mínimo = lo que cuesta + 30%. El flete va aparte.</p>' : vacioTxt('Todavía no hay productos del proveedor.'));
   }
 
   // ================= AJUSTES =================
   function ajustes() {
     const bit = Object.entries(D.bitacora || {}).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => (b.creado || 0) - (a.creado || 0));
     main.innerHTML = tit('Ajustes', esc(me.nombre || '') + (A.demo ? ' · modo prueba (no toca datos reales)' : ''), '<button class="b" id="salir">Salir</button>')
-      + plegable('Ventas', 'cotizar y precios', '<ul class="links"><li><a href="#piedras/cliente">Cotizar al cliente<small>PDF para mandar</small></a></li><li><a href="#piedras/cotizar">Calculadora de precios</a></li><li><a href="#piedras/precios">Precios<small>editables</small></a></li><li><a href="#proveedor">Sillas y mesas de Abraham<small>lo que nos cuestan y a cuánto venderlas</small></a></li><li><a href="#v/cotizar">Cotizador anterior</a></li></ul>', true)
+      + plegable('Ventas', 'cotizar y precios', '<ul class="links"><li><a href="#piedras/cliente">Cotizar al cliente<small>PDF para mandar</small></a></li><li><a href="#piedras/cotizar">Calculadora de precios</a></li><li><a href="#piedras/precios">Precios<small>editables</small></a></li><li><a href="#sillas">Sillas de Abraham<small>precios, ventas, entregas y cuántas caben</small></a></li><li><a href="#proveedor">Mesas listas de Abraham<small>lo que nos cuestan</small></a></li><li><a href="#v/cotizar">Cotizador anterior</a></li></ul>', true)
       + plegable('Taller', 'mesas, bases y diseño', '<ul class="links"><li><a href="#v/taller">Mesas en el taller<small>cortes, croquis y orden de compra</small></a></li><li><a href="#v/bases">Diseñar bases</a></li><li><a href="#v/estudio">Estudio de diseño</a></li></ul>')
       + plegable('Página web', 'portada, visitas y links', '<ul class="links"><li><a href="#v/portada">Presentación de la página</a></li><li><a href="#v/visitas">Auditoría y bloqueos<small>quién entra a dkas.mx</small></a></li><li><a href="#v/accesos">Links de acceso al 3D</a></li></ul>')
       + plegable('Avisos al teléfono', { activo: 'activados', apagado: 'apagados', instalar: 'falta instalar', bloqueado: 'bloqueados', no: 'no disponible', demo: 'modo prueba' }[estadoPush()], '<p class="nota">Tu socio te manda avisos: en la mañana la prioridad del día, al mediodía lo que sigue, en la noche el cuadre del banco, y al momento cuando alguien registra dinero o aparece algo raro.</p>' + (estadoPush() === 'activo' ? '<p class="ok-g">✓ Activados en este teléfono</p><button class="b grande" id="push-prueba">Mandar aviso de prueba</button>' : '<button class="b negro grande" id="push-aj">Activar avisos aquí</button>'), estadoPush() !== 'activo')
@@ -2540,7 +2838,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     const chips = (k, l, val) => '<div class="chips" data-k="' + k + '">' + l.map(([v, t, sub]) => '<button data-v="' + esc(v) + '"' + (val === v ? ' class="on"' : '') + '>' + esc(t) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>').join('') + '</div>';
     d.entrega = d.entrega || '';
     // ---------- salidas: ideas de en qué se fue el dinero (escribes o tocas y se llena solo) ----------
-    const COST_A_CAT = { placa: 'Placa', base: 'Base', corte: 'Corte ala de avión', mdf: 'MDF', flete: 'Flete', entrega: 'Entrega', material: 'Material', otros: 'Otro' };
+    const COST_A_CAT = { sillas: 'Sillas', placa: 'Placa', base: 'Base', corte: 'Corte ala de avión', mdf: 'MDF', flete: 'Flete', entrega: 'Entrega', material: 'Material', otros: 'Otro' };
     const PISTA = { base: ' herrero herreria soldador enrique', placa: ' piedra jaime', flete: ' fletero richard camioneta', entrega: ' gasolina', material: ' tornillos pegamento discos pintura' };
     const sinAc = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const nom1 = s => String(s || '').split(/[ (]/)[0];
@@ -2550,6 +2848,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       deudasVivas().forEach(([x, s]) => l.push({ t: 'Pagarle a ' + x.nombre, sub: 'le debemos ' + pesos(s.falta), falta: s.falta, set: { para: 'deuda', deuda: x.id, pedido: '', cat: 'Pago de deuda', a: nom1(x.nombre) }, k: x.nombre + ' ' + (x.notas || '') + ' pago deuda debo' }));
       M.pedidos.filter(p => !p.cerrado).forEach(p => { const s = M.statsPedido(p), c = p.costos || {};
         Object.keys(COST_A_CAT).forEach(k => { const plan = num(c[k]), van = s.real[k] || 0; if (plan > van) l.push({ t: COST_A_CAT[k] + ' · ' + M.nomPedido(p), sub: (van ? 'van ' + pesos(van) + ' de ' : 'presupuesto ') + pesos(plan), set: { para: 'pedido', pedido: p.id, deuda: '', cat: COST_A_CAT[k] }, k: k + ' ' + (p.notas || '') + ' ' + (p.color || '') + (PISTA[k] || '') }); }); });
+      M.pedidos.filter(p => !p.cerrado).forEach(p => { const s = M.statsPedido(p), plan = s.sillas.costo, van = s.real.sillas || 0; if (plan > van) l.push({ t: 'Sillas · ' + M.nomPedido(p), sub: (van ? 'van ' + pesos(van) + ' de ' : 'a Abraham ') + pesos(plan), falta: plan - van, set: { para: 'pedido', pedido: p.id, deuda: '', cat: 'Sillas', a: 'Abraham' }, k: 'sillas abraham silla ' + s.sillas.l.map(x => x.nombre).join(' ') }); });
       // pedidos cerrados: solo salen al escribir (ej. «base shamy»), para que no llenen la lista
       if (String(d.q || '').trim()) M.pedidos.filter(p => p.cerrado).forEach(p => Object.keys(COST_A_CAT).forEach(k => l.push({ t: COST_A_CAT[k] + ' · ' + M.nomPedido(p), sub: 'pedido cerrado', set: { para: 'pedido', pedido: p.id, deuda: '', cat: COST_A_CAT[k] }, k: k + ' ' + (p.notas || '') + ' ' + (p.color || '') + (PISTA[k] || '') })));
       const vistos = new Set(); M.movs.filter(m => !N.esIn(m) && !m.pedido && !m.deuda && m.cat).slice().reverse().forEach(m => { if (vistos.has(m.cat) || vistos.size >= 4) return; vistos.add(m.cat); l.push({ t: m.cat + ' · gasto general', sub: 'la última vez: ' + pesos(m.monto), set: { para: 'general', pedido: '', deuda: '', cat: m.cat }, k: (m.nota || '') + ' ' + (m.a || '') }); });

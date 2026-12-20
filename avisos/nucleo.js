@@ -39,7 +39,7 @@
     METODOS: ['Efectivo', 'Transferencia', 'Tarjeta'],
     FALLAS: ['Se rompió en el flete', 'Se rompió en el taller', 'Se rompió al instalar', 'Defecto de la placa', 'Error de medidas', 'Otro'],
     PAGA: ['Nosotros', 'El transportista', 'El proveedor', 'El herrero', 'Por definir'],
-    GASTO_PEDIDO: ['Placa', 'Base', 'Corte ala de avión', 'MDF', 'Flete', 'Entrega', 'Material', 'Otro'],
+    GASTO_PEDIDO: ['Placa', 'Base', 'Corte ala de avión', 'MDF', 'Sillas', 'Flete', 'Entrega', 'Material', 'Otro'],
     GASTO_GENERAL: ['Renta', 'Sueldo', 'Gasolina', 'Comisión', 'Herramienta', 'Otro'],
     PASOS: [['pedido', 'Pedido confirmado'], ['anticipo', 'Anticipo recibido'], ['placa', 'Placa comprada'], ['base', 'Base hecha'], ['armado', 'Armada y lista'], ['entregado', 'Entregada'], ['liquidado', 'Liquidada']]
   };
@@ -60,7 +60,7 @@
     return !vacio(o[k]);
   }
   // pendientes de un pedido (incluye los datos de su cliente)
-  const pendientes = (p, cli) => CAMPOS.filter(([, k]) => !lleno(['telefono', 'direccion'].includes(k) ? (cli || {}) : p, k)).map(x => x[2]);
+  const pendientes = (p, cli) => CAMPOS.filter(([paso]) => !p.soloSillas || paso <= 1).filter(([, k]) => !lleno(['telefono', 'direccion'].includes(k) ? (cli || {}) : p, k)).map(x => x[2]);
 
   // placa 3.20×1.60 = $9,000 + $500 de corte; MDF $650; base de comedor $6,000–7,000; flete $4,500 si no cabe en la minivan; regla de precio ×1.6
   const PLACA = { w: 320, h: 160, precio: 9000, corte: 500 }, REGLA = 1.6, PRECIOS = { alaDeAvion: 3500, mdfYDemas: 1500 };
@@ -72,7 +72,7 @@
   }
   // a qué costo va un gasto (por su categoría y, si no, por la nota)
   function catCosto(m) {
-    const prueba = s => [[/ala de avi|corte|canto/i, 'corte'], [/placa|piedra|quarmol/i, 'placa'], [/base|herrer|acero|enrique|soldad/i, 'base'], [/mdf/i, 'mdf'], [/flete/i, 'flete'], [/entrega|gasolina/i, 'entrega'], [/tornill|pegamento|disco|pintura|material/i, 'material']].find(([r]) => r.test(s));
+    const prueba = s => [[/silla|abraham/i, 'sillas'], [/ala de avi|corte|canto/i, 'corte'], [/placa|piedra|quarmol/i, 'placa'], [/base|herrer|acero|enrique|soldad/i, 'base'], [/mdf/i, 'mdf'], [/flete/i, 'flete'], [/entrega|gasolina/i, 'entrega'], [/tornill|pegamento|disco|pintura|material/i, 'material']].find(([r]) => r.test(s));
     const r = prueba(m.cat || '') || prueba((m.cat || '') + ' ' + (m.nota || '')); return r ? r[1] : 'otros';
   }
   // sobrantes que deja una pieza rectangular cortada de una placa entera (dos cortes de lado a lado)
@@ -85,6 +85,34 @@
   function cuantasCaben(sw, sh, w, h, kerf) {
     kerf = kerf == null ? 0.5 : kerf; const f = (A, B, a, b) => Math.floor((A + kerf) / (a + kerf)) * Math.floor((B + kerf) / (b + kerf));
     return Math.max(f(sw, sh, w, h), f(sw, sh, h, w));
+  }
+
+  // ---------- SILLAS (Abraham): renglones dentro del pedido ----------
+  // pedidos/<id>/sillas/<lid> { modelo, nombre, acabado, color, cant, precio (venta c/u), costo (c/u), pedidas, llegaron, entregadas (fechas), nota }
+  // pedidos/<id>/soloSillas = true → venta de sillas sin mesa (no lleva placa, base ni armado)
+  const SILLA_EST = [['pedir', 'Falta pedirlas a Abraham'], ['pedidas', 'Pedidas, por llegar'], ['llegaron', 'Ya llegaron, falta entregar'], ['entregadas', 'Entregadas']];
+  function sillasDe(p) {
+        const l = Object.entries(p.sillas || {}).map(([id, x]) => { const cant = Math.max(0, num(x.cant)), estado = x.entregadas ? 'entregadas' : x.llegaron ? 'llegaron' : x.pedidas ? 'pedidas' : 'pedir';
+      return Object.assign({ id }, x, { cant, venta: cant * num(x.precio), costoT: cant * num(x.costo), estado }); }).sort((a, b) => (a.creado || 0) - (b.creado || 0));
+    const sum = k => l.reduce((a, x) => a + x[k], 0), cuenta = e => l.filter(x => x.estado === e);
+    return { l, cant: sum('cant'), venta: sum('venta'), costo: sum('costoT'), ganancia: sum('venta') - sum('costoT'), pedir: cuenta('pedir'), pedidas: cuenta('pedidas'), llegaron: cuenta('llegaron'), entregadas: cuenta('entregadas') };
+  }
+  // cuántas sillas caben: cómodas (lugar = ancho de la silla + 10 cm, mínimo 60) y máximo apretadas (ancho + 2, mínimo 50)
+  function sillasCaben(forma, L, W, anchoSilla) {
+    L = num(L); W = num(W) || L; const a = num(anchoSilla) || 50, esp = Math.max(60, a + 10), apr = Math.max(50, a + 2);
+    if (!L) return null;
+    if (/redond/i.test(forma || '')) { const per = Math.PI * L; return { comodas: Math.max(2, Math.floor(per / esp)), max: Math.max(2, Math.floor(per / apr)) }; }
+    const lar = Math.max(L, W), anc = Math.min(L, W), oval = /oval/i.test(forma || '');
+    const cuenta = (e, sobra) => { const lados = 2 * Math.max(1, Math.floor((lar - sobra) / e)), cab = anc >= 80 ? 2 * (anc >= 130 ? Math.max(1, Math.min(2, Math.floor((anc - sobra) / (e + (oval ? 15 : 0))))) : 1) : 0; return lados + cab; };
+    return { comodas: cuenta(esp, 20), max: Math.max(cuenta(esp, 20), cuenta(apr, 0)) };
+  }
+  // las mesas de un pedido donde se sientan (comedor, exterior, periquera); centro/lateral no llevan sillas
+  function mesasConSillas(p) {
+    const sienta = t => !t || /comedor|exterior|periquera|escritorio/i.test(t);
+    if ((p.piezas || []).length) return p.piezas.map(x => ({ n: x.n || 'Mesa', forma: num(x.d) ? 'Redonda' : 'Rectangular', L: num(x.d) || num(x.w), W: num(x.d) || num(x.h) })).filter(x => x.L >= 90 && !/centro|lateral|grapa|auxiliar/i.test(x.n));
+    if (p.soloSillas || !sienta(p.tipo)) return [];
+    const L = num(p.largo), W = p.forma === 'Redonda' ? L : num(p.ancho); if (!L) return [];
+    return [{ n: p.tipo || 'Mesa', forma: p.forma || '', L, W, cant: Math.max(1, num(p.cantidad) || 1) }];
   }
 
   // ---------- el modelo armado: todo conectado ----------
@@ -137,29 +165,33 @@
     const antes = ult ? salsTodas.filter(m => (m.creado || 0) <= (ult.creado || 0)) : [], sals = ult ? salsTodas.filter(m => (m.creado || 0) > (ult.creado || 0)) : salsTodas;
     const perdida = antes.reduce((a, m) => a + num(m.monto), 0);
     const ent = ents.reduce((a, m) => a + num(m.monto), 0), salMesa = sals.reduce((a, m) => a + num(m.monto), 0), sal = salMesa + perdida;
-    const precio = num(p.precio), costo = COST.reduce((a, [k]) => a + num((p.costos || {})[k]), 0);
-    const real = {}; COST.forEach(([k]) => { real[k] = 0; }); sals.forEach(m => { real[catCosto(m)] += num(m.monto); });
+    const SI = sillasDe(p), precio = num(p.precio) + SI.venta, costo = COST.reduce((a, [k]) => a + num((p.costos || {})[k]), 0) + SI.costo;
+    const real = { sillas: 0 }; COST.forEach(([k]) => { real[k] = 0; }); sals.forEach(m => { real[catCosto(m)] += num(m.monto); });
     const antAc = !vacio(p.anticipo) ? num(p.anticipo) : precio * 0.5, costoFinal = Math.max(costo, salMesa) + perdida;
     const ganancia = precio && costo ? precio - costoFinal : null;
     const primera = l => l.map(m => m.fecha).filter(Boolean).sort()[0] || '';
     const de = k => sals.filter(m => catCosto(m) === k), P = p.pasos || {}, liq = precio > 0 && ent >= precio;
-    const hecho = { pedido: true, anticipo: ent > 0, placa: !!P.placa || de('placa').length > 0, base: !!P.base || de('base').length > 0, armado: !!P.armado, entregado: !!P.entregado, liquidado: liq };
-    const fecha = { pedido: p.fecha || '', anticipo: primera(ents), placa: P.placa || primera(de('placa')), base: P.base || primera(de('base')), armado: P.armado || '', entregado: P.entregado || '', liquidado: liq ? ents.map(m => m.fecha).sort().slice(-1)[0] : '' };
-    const pasos = C.PASOS.map(([k, n]) => ({ k, n, done: hecho[k], fecha: fecha[k], auto: ['pedido', 'anticipo', 'liquidado'].includes(k) }));
+    const solo = !!p.soloSillas, siTodas = e => SI.l.length > 0 && SI.l.every(x => e.includes(x.estado));
+    const hecho = solo ? { pedido: true, anticipo: ent > 0, placa: siTodas(['pedidas', 'llegaron', 'entregadas']), base: siTodas(['llegaron', 'entregadas']), armado: siTodas(['llegaron', 'entregadas']), entregado: !!P.entregado || siTodas(['entregadas']), liquidado: liq }
+      : { pedido: true, anticipo: ent > 0, placa: !!P.placa || de('placa').length > 0, base: !!P.base || de('base').length > 0, armado: !!P.armado, entregado: !!P.entregado, liquidado: liq };
+    const ultF = e => SI.l.map(x => x[e]).filter(Boolean).sort().slice(-1)[0] || '';
+    const fecha = { pedido: p.fecha || '', anticipo: primera(ents), placa: solo ? ultF('pedidas') : P.placa || primera(de('placa')), base: solo ? ultF('llegaron') : P.base || primera(de('base')), armado: solo ? ultF('llegaron') : P.armado || '', entregado: P.entregado || (solo ? ultF('entregadas') : ''), liquidado: liq ? ents.map(m => m.fecha).sort().slice(-1)[0] : '' };
+    const NSOLO = { placa: 'Sillas pedidas a Abraham', base: 'Sillas recibidas', armado: 'Listas para entregar', entregado: 'Entregadas' };
+    const pasos = C.PASOS.map(([k, n]) => ({ k, n: solo && NSOLO[k] ? NSOLO[k] : n, done: hecho[k], fecha: fecha[k], auto: ['pedido', 'anticipo', 'liquidado'].concat(solo ? ['placa', 'base', 'armado'] : []).includes(k) }));
     const hechos = pasos.filter(x => x.done).length, actual = pasos.find(x => !x.done);
     // de dónde salió el dinero que se gastó en esta mesa, y a dónde se fue el dinero de este cliente
     const deDonde = {}; sals.forEach(m => { const f = m.fondo || ''; deDonde[f] = (deDonde[f] || 0) + num(m.monto); });
     const suDinero = M.movs.filter(m => !esIn(m) && m.fondo === 'p:' + p.id), aOtros = {};
     suDinero.filter(m => m.pedido !== p.id).forEach(m => { const k = m.pedido ? 'p:' + m.pedido : m.deuda ? 'd:' + m.deuda : 'gen'; aOtros[k] = (aOtros[k] || 0) + num(m.monto); });
     const saldoSuyo = M.saldoFondo('p:' + p.id);
-    const estado = p.cerrado ? 'Finalizado' : !actual ? 'Listo para finalizar' : (ult && !hecho.entregado ? 'Reposición · ' : '') + { anticipo: 'Falta anticipo', placa: 'Falta comprar placa', base: 'Falta la base', armado: 'En el taller', entregado: 'Lista, falta entregar', liquidado: 'Entregada, falta cobrar' }[actual.k];
+    const estado = p.cerrado ? 'Finalizado' : !actual ? 'Listo para finalizar' : (ult && !hecho.entregado ? 'Reposición · ' : '') + (solo ? { anticipo: 'Falta anticipo', placa: 'Falta pedir las sillas', base: 'Sillas por llegar', armado: 'Sillas por llegar', entregado: 'Falta entregar las sillas', liquidado: 'Entregadas, falta cobrar' } : { anticipo: 'Falta anticipo', placa: 'Falta comprar placa', base: 'Falta la base', armado: 'En el taller', entregado: 'Lista, falta entregar', liquidado: 'Entregada, falta cobrar' })[actual.k];
     return { ms, ents, sals, ent, sal, precio, costo, real, antAc, ganancia, pasos, hechos, actual, estado,
       porCobrar: precio ? precio - ent : null, porGastar: costo ? Math.max(costo - salMesa, 0) : null, fallas, perdida, salMesa,
       margen: ganancia != null && precio ? ganancia / precio : null, veces: precio && costo ? precio / costoFinal : null,
       cobradoPct: precio ? ent / precio : null, gastadoPct: costo ? salMesa / costo : null,
       necesita: costo ? Math.max(Math.max(costo - salMesa, 0) - Math.max(saldoSuyo, 0), 0) : null,
       diasEntrega: p.entrega ? entre(hoy, p.entrega) : null, precioSug: costo ? Math.ceil(costo * REGLA / 100) * 100 : null,
-      gananciaReal: ent - sal, deDonde, aOtros, saldoSuyo, aclarar: ms.filter(m => m.revisar).length, pend: pendientes(p, M.cli(p.cliente)) };
+      gananciaReal: ent - sal, deDonde, aOtros, saldoSuyo, sillas: SI, soloSillas: solo, aclarar: ms.filter(m => m.revisar).length, pend: pendientes(p, M.cli(p.cliente)) };
   }
 
   function totales(M) {
@@ -190,10 +222,15 @@
     M.pedidos.filter(p => !p.cerrado).forEach(p => {
       const s = M.statsPedido(p), n = M.nomPedido(p), fe = p.entrega, h = k => s.pasos.find(x => x.k === k).done;
       if (s.precio && s.ent < s.antAc && !h('entregado')) { if (p.anticipoCuando === 'base' && !h('base')) l.push({ fecha: fe ? mas(fe, -7) < hoy ? hoy : mas(fe, -7) : hoy, texto: 'Cuando el herrero entregue la base: cobrar anticipo a ' + n + ' (' + pesos(s.antAc - s.ent) + ')', tipo: 'cobro', pedido: p.id, sinFecha: !fe }); else l.push({ fecha: hoy, texto: 'Cobrar anticipo a ' + n + ': ' + pesos(s.antAc - s.ent), tipo: 'cobro', pedido: p.id }); }
+      s.sillas.pedir.forEach(x => l.push({ fecha: fe ? (mas(fe, -10) < hoy ? hoy : mas(fe, -10)) : hoy, texto: 'Pedir a Abraham ' + x.cant + ' silla' + (x.cant === 1 ? '' : 's') + ' ' + (x.nombre || '') + ' · ' + n, tipo: 'compra', pedido: p.id }));
+      s.sillas.pedidas.forEach(x => l.push({ fecha: fe ? (mas(fe, -2) < hoy ? hoy : mas(fe, -2)) : hoy, texto: 'Recibir ' + x.cant + ' silla' + (x.cant === 1 ? '' : 's') + ' ' + (x.nombre || '') + ' de Abraham · ' + n, tipo: 'compra', pedido: p.id }));
+      if (p.soloSillas) { if (fe && !h('entregado')) l.push({ fecha: fe, texto: 'Entregar las sillas de ' + n, tipo: 'entrega', pedido: p.id }); }
+      else {
       if (fe && !h('placa')) l.push({ fecha: mas(fe, -10) < hoy ? hoy : mas(fe, -10), texto: 'Comprar la placa · ' + n, tipo: 'compra', pedido: p.id });
       if (fe && !h('base')) l.push({ fecha: mas(fe, -7) < hoy ? hoy : mas(fe, -7), texto: 'Mandar hacer la base · ' + n, tipo: 'compra', pedido: p.id });
       if (fe && !h('armado')) l.push({ fecha: mas(fe, -2) < hoy && fe >= hoy ? hoy : mas(fe, -2), texto: 'Armar la mesa · ' + n, tipo: 'taller', pedido: p.id });
-      if (fe && !h('entregado')) l.push({ fecha: fe, texto: 'Entregar la mesa de ' + n, tipo: 'entrega', pedido: p.id });
+      if (fe && !h('entregado')) l.push({ fecha: fe, texto: 'Entregar la mesa de ' + n + (s.sillas.cant ? ' y ' + s.sillas.cant + ' sillas' : ''), tipo: 'entrega', pedido: p.id });
+      }
       if (s.porCobrar > 0) l.push({ fecha: h('entregado') ? hoy : (fe || hoy), texto: 'Cobrar saldo a ' + n + ': ' + pesos(s.porCobrar), tipo: 'cobro', pedido: p.id, sinFecha: !fe && !h('entregado') });
       if (!fe && !h('entregado')) l.push({ fecha: hoy, texto: 'Poner fecha de entrega · ' + n, tipo: 'dato', pedido: p.id });
       if (h('entregado') && s.porCobrar <= 0 && s.precio) l.push({ fecha: hoy, texto: 'Finalizar el pedido de ' + n, tipo: 'cierre', pedido: p.id });
@@ -259,7 +296,7 @@
   const PROD = [['placa', 'Conseguir la placa', -10, []], ['corte', 'Mandar a cortar la piedra a la medida', -8, ['placa']], ['herrero', 'Mandar a hacer la base con el herrero', -8, []], ['base', 'Recibir la base terminada', -3, ['herrero']], ['armado', 'Armar la mesa', -2, ['corte', 'base']]];
   function produccion(M) {
     const hoy = M.hoy, l = [];
-    M.pedidos.filter(p => !p.cerrado && !(p.pasos || {}).entregado).forEach(p => {
+    M.pedidos.filter(p => !p.cerrado && !p.soloSillas && !(p.pasos || {}).entregado).forEach(p => {
       const s = M.statsPedido(p), P = p.pasos || {}, pos = p.prodPos || {}, h = k => s.pasos.find(x => x.k === k);
       const hecho = { placa: h('placa').done, corte: !!P.corte, herrero: !!P.herrero || h('base').done, base: h('base').done, armado: !!P.armado };
       const fecha = { placa: h('placa').fecha, corte: P.corte || '', herrero: P.herrero || h('base').fecha, base: h('base').fecha, armado: P.armado || '' };
@@ -314,6 +351,6 @@
     return { pasos: lista, raros, consejos: c, T, cuadre: cu || null, cuadroHoy: !!(cuHoy && cu.banco === cu.sistema) };
   }
 
-  const N = { PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
+  const N = { SILLA_EST, sillasDe, sillasCaben, mesasConSillas, PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.DKAS_N = N;
 })(this);

@@ -149,6 +149,7 @@
       return { ps, precio, pagado, debe: ps.reduce((a, [, s]) => a + Math.max(s.porCobrar || 0, 0), 0), frecuente: ps.length >= 2, activos: ps.filter(([p]) => !p.cerrado).length };
     };
     M.totales = () => totales(M);
+    M.reparto = () => reparto(M);
     M.agenda = () => agenda(M);
     M.resumen = deHoy => resumen(M, deHoy);
     M.noCuadra = () => noCuadra(M);
@@ -192,6 +193,28 @@
       necesita: costo ? Math.max(Math.max(costo - salMesa, 0) - Math.max(saldoSuyo, 0), 0) : null,
       diasEntrega: p.entrega ? entre(hoy, p.entrega) : null, precioSug: costo ? Math.ceil(costo * REGLA / 100) * 100 : null,
       gananciaReal: ent - sal, deDonde, aOtros, saldoSuyo, sillas: SI, soloSillas: solo, aclarar: ms.filter(m => m.revisar).length, pend: pendientes(p, M.cli(p.cliente)) };
+  }
+
+  // ---------- reparto entre socios: quién trajo al cliente ----------
+  // Regla de Zury (22 dic 2026): de la ganancia neta (pedidos menos gastos generales), 10% es de Zury por administrar.
+  // El 90% restante: 50% para quien trajo al cliente y 25% para cada uno de los otros dos. Si llegó solo (página, WhatsApp, showroom), cuenta como de Zury.
+  // Los gastos generales y el 10% se reparten en proporción a lo que dejó cada pedido.
+  const SOCIOS = ['Zury', 'David', 'Isaac'], ADMIN = 0.10, ADMIN_DE = 'Zury', TRAJO = ['Zury', 'David', 'Isaac', 'Llegó solo'];
+  function trajo(p) { const v = String((p && p.vendedor) || '').trim().toLowerCase(); return /^david/.test(v) ? 'David' : /^isaac|pap/.test(v) ? 'Isaac' : 'Zury'; }
+  function repartir(l, gg) {
+    const bruto = l.reduce((a, x) => a + x.g, 0), neta = bruto - gg, admin = neta > 0 ? neta * ADMIN : 0, f = bruto ? (neta - admin) / bruto : 0, por = {};
+    SOCIOS.forEach(n => { por[n] = 0; });
+    l.forEach(x => SOCIOS.forEach(n => { por[n] += x.g * (n === x.quien ? 0.5 : 0.25) * f; }));
+    por[ADMIN_DE] += admin;
+    return { bruto, gg, neta, admin, f, por };
+  }
+  function reparto(M) {
+    const T = M.totales();
+    const l = T.ps.map(([p, s]) => { const g = p.cerrado ? s.gananciaReal : s.ganancia, e = (s.pasos.find(x => x.k === 'entregado') || {}).done;
+      return { p, s, g: g == null ? 0 : g, quien: trajo(p), solo: /^lleg/i.test(p.vendedor || '') || !p.vendedor, entregado: !!(e || p.cerrado) }; }).filter(x => x.g);
+    const todo = repartir(l, T.gastoGeneral), ent = repartir(l.filter(x => x.entregado), T.gastoGeneral);
+    l.forEach(x => { x.partes = {}; SOCIOS.forEach(n => { x.partes[n] = x.g * (n === x.quien ? 0.5 : 0.25) * todo.f; }); });
+    return { l, todo, ent, socios: SOCIOS, admin: ADMIN, adminDe: ADMIN_DE };
   }
 
   function totales(M) {
@@ -351,7 +374,7 @@
     return { pasos: lista, raros, consejos: c, T, cuadre: cu || null, cuadroHoy: !!(cuHoy && cu.banco === cu.sistema) };
   }
 
-  const N = { SILLA_EST, sillasDe, sillasCaben, mesasConSillas, PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
+  const N = { SOCIOS, TRAJO, trajo, SILLA_EST, sillasDe, sillasCaben, mesasConSillas, PROD, AREAS, PRECIOS, C, COST, CAMPOS, PLACA, REGLA, lleno, pendientes, fraccionPlaca, costosSugeridos, catCosto, sobrantesDe, cuantasCaben, modelo, num, vacio, pesos, pct, ymd, mas, entre, esIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = N; else root.DKAS_N = N;
 })(this);
 
@@ -2707,6 +2730,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       + plegable('Ganancia por pedido', '', ganancias.length ? '<div class="tabla"><table><thead><tr><th>Pedido</th><th>Precio</th><th>Cobrado</th><th>Gastado</th><th>Ganancia</th></tr></thead><tbody>'
           + ganancias.map(([p, s]) => { const g = p.cerrado ? s.gananciaReal : s.ganancia; return '<tr><td><a href="#p=' + esc(p.id) + '">' + esc(M.nomPedido(p)) + '</a></td><td>' + (s.precio ? pesos(s.precio) : '—') + '</td><td>' + pesos(s.ent) + '</td><td>' + pesos(s.sal) + '</td><td class="' + (g != null ? cls(g) : '') + '">' + (g != null ? pesos(g) : '—') + '</td></tr>'; }).join('')
           + '</tbody><tfoot><tr><td>Gastos generales</td><td></td><td></td><td>' + pesos(T.gastoGeneral) + '</td><td class="r">' + pesos(-T.gastoGeneral) + '</td></tr></tfoot></table></div>' : vacioTxt('Sin pedidos con dinero.'))
+      + repartoHTML()
       + plegable('De quién es el dinero', '', '<p class="nota">Cada cliente y cada préstamo es una "bolsa". En negativo = se usó dinero de otro.</p>' + (fondos.length ? '<ul class="fondos">' + fondos.map(f => '<li><span>' + esc(f.nombre) + '</span><b class="' + cls(f.saldo) + '">' + pesos(f.saldo) + '</b></li>').join('') + '</ul>' : vacioTxt('Sin bolsas.')))
       + plegable('Dinero anterior', 'archivo', '<p class="nota">Gastos e ingresos que se anotaron antes del sistema nuevo, solo para consultar.</p><a class="b chico" href="#v/dinero-anterior">Abrir el archivo</a>')
       + '<section class="caja"><div class="caja-t"><h2>Movimientos</h2><input id="q" type="search" placeholder="Buscar" value="' + esc(qDin) + '"></div><div class="chips filtros" id="fil">' + [['todos', 'Todos'], ['in', 'Entradas'], ['out', 'Salidas'], ['aclarar', 'Aclarar · ' + T.porAclarar]].map(([k, t]) => '<button data-v="' + k + '"' + (filDin === k ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div><div class="lista" id="movs"></div></section>';
@@ -2716,6 +2740,39 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     $$('#fil [data-v]').forEach(b => b.onclick = () => { filDin = b.dataset.v; $$('#fil [data-v]').forEach(o => o.classList.toggle('on', o === b)); pintar(); });
     $('#q').oninput = e => { qDin = e.target.value; pintar(); };
     $('#reg-d').onclick = () => registrar(); pintar();
+    if ($('#rp-cambiar')) $('#rp-cambiar').onclick = cambiarTrajo;
+  }
+  // ---------- reparto entre socios (quién trajo a cada cliente) ----------
+  function repartoHTML() {
+    const R = M.reparto(), S = R.socios, Tt = R.todo, E = R.ent;
+    if (!R.l.length) return '';
+    const fila = x => '<tr><td><a href="#p=' + esc(x.p.id) + '">' + esc(M.nomPedido(x.p)) + '</a>' + (x.entregado ? '' : ' <small>en proceso</small>') + '</td><td>' + esc(x.quien) + (x.solo ? ' <small>llegó solo</small>' : '') + '</td><td class="' + cls(x.g) + '">' + pesos(x.g) + '</td>' + S.map(n => '<td>' + pesos(x.partes[n]) + '</td>').join('') + '</tr>';
+    const vacias = () => S.map(() => '<td></td>').join('');
+    return plegable('Reparto entre socios', esc(S.map(n => n + ' ' + pesos(Tt.por[n])).join(' · ')),
+      '<p class="nota">De la ganancia neta, ' + Math.round(R.admin * 100) + '% es de ' + esc(R.adminDe) + ' por administrar. El resto: 50% para quien trajo al cliente y 25% para cada uno de los otros dos. Si el cliente llegó solo, cuenta como de Zury. Los gastos generales se reparten según lo que dejó cada pedido.</p>'
+      + '<div class="kpis tres sin">' + S.map(n => kpi(n, pesos(Tt.por[n]), cls(Tt.por[n]), 'de lo entregado ' + pesos(E.por[n]))).join('') + '</div>'
+      + '<div class="tabla"><table><thead><tr><th>Pedido</th><th>Lo trajo</th><th>Ganancia</th>' + S.map(n => '<th>' + esc(n) + '</th>').join('') + '</tr></thead><tbody>' + R.l.map(fila).join('') + '</tbody>'
+      + '<tfoot><tr><td>Ganancia de los pedidos</td><td></td><td>' + pesos(Tt.bruto) + '</td>' + vacias() + '</tr>'
+      + '<tr><td>Menos gastos generales</td><td></td><td class="r">' + pesos(-Tt.gg) + '</td>' + vacias() + '</tr>'
+      + '<tr><td>Ganancia neta</td><td></td><td>' + pesos(Tt.neta) + '</td>' + S.map(n => '<td><b>' + pesos(Tt.por[n]) + '</b></td>').join('') + '</tr>'
+      + '<tr><td colspan="' + (3 + S.length) + '"><small>Incluye ' + pesos(Tt.admin) + ' de administración para ' + esc(R.adminDe) + '.</small></td></tr></tfoot></table></div>'
+      + '<button class="b chico" id="rp-cambiar">Cambiar quién trajo a cada cliente</button>', true);
+  }
+  function cambiarTrajo() {
+    const ps = M.pedidos.slice().sort((a, b) => (a.folio || 0) - (b.folio || 0)), sel = {};
+    ps.forEach(p => { sel[p.id] = /^lleg/i.test(p.vendedor || '') ? 'Llegó solo' : N.trajo(p); });
+    hoja('Quién trajo a cada cliente', '<p class="nota">Si llegó solo (página, WhatsApp, showroom), cuenta como de Zury.</p>'
+      + ps.map(p => '<div class="campo"><b>' + esc(M.nomPedido(p)) + '</b><div class="chips" data-tp="' + esc(p.id) + '">' + N.TRAJO.map(v => '<button type="button" data-v="' + esc(v) + '"' + (sel[p.id] === v ? ' class="on"' : '') + '>' + esc(v) + '</button>').join('') + '</div></div>').join('')
+      + '<button class="b negro grande" id="tp-ok">Guardar</button>', h => {
+      $$('[data-tp]', h).forEach(g => $$('button', g).forEach(b => b.onclick = () => { sel[g.dataset.tp] = b.dataset.v; $$('button', g).forEach(o => o.classList.toggle('on', o === b)); }));
+      $('#tp-ok', h).onclick = async () => {
+        const cambios = ps.filter(p => (p.vendedor || '') !== sel[p.id]);
+        if (!cambios.length) { cerrarHoja(); return aviso('Sin cambios'); }
+        if (!await clave('Quién trajo al cliente', cambios.map(p => [M.nomPedido(p), sel[p.id]]))) return;
+        cerrarHoja();
+        await guardarYa(async () => { for (const p of cambios) await A.nodoCambia('dinero/pedidos/' + p.id, { vendedor: sel[p.id], vendedorOtro: null }); }, 'Guardado quién trajo a cada cliente', cambios.map(p => M.nomPedido(p) + ': ' + sel[p.id]).join(', '));
+      };
+    });
   }
   function filaMov(m) {
     const de = m.pedido ? M.nomPed(m.pedido) : m.deuda ? ((M.deu(m.deuda) || {}).nombre || '') : 'General', i = N.esIn(m);
@@ -2979,7 +3036,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       if (paso === 0) return (p0.id ? '' : '<div class="campo">¿Cliente nuevo o uno que ya tenemos?<div class="chips" id="a-cli"><button data-v="nuevo"' + (nuevoCli ? ' class="on"' : '') + '>＋ Cliente nuevo</button>' + M.clientes.map(c => '<button data-v="' + esc(c.id) + '"' + (cli.id === c.id ? ' class="on"' : '') + '>' + esc(c.nombre) + (M.statsCliente(c).frecuente ? ' ★' : '') + '</button>').join('') + '</div></div>')
         + caja('', 'Nombre del cliente', '<input id="c-nom" value="' + esc(cli.nombre || '') + '" maxlength="80" placeholder="ej. Becky Zaga">')
         + caja('telefono', 'Teléfono / WhatsApp', '<input id="c-tel" inputmode="tel" value="' + esc(cli.telefono || '') + '">') + caja('', 'Email (opcional)', '<input id="c-em" value="' + esc(cli.email || '') + '">') + caja('direccion', 'Dirección de entrega', '<input id="c-dir" value="' + esc(cli.direccion || '') + '">');
-      if (paso === 1) return '<p class="folio-g">Nº de pedido <b>' + esc(w.folio) + '</b></p>' + caja('vendedor', 'Vendedor', ch('vendedor', [...new Set(['Zury', 'David'].concat(M.pedidos.map(p => p.vendedor).filter(v => v && v !== 'Otro')))].concat(['Otro']), 'vendedorOtro', 'Nombre del vendedor'))
+      if (paso === 1) return '<p class="folio-g">Nº de pedido <b>' + esc(w.folio) + '</b></p>' + caja('vendedor', 'Quién trajo al cliente', ch('vendedor', N.TRAJO, '', '') + '<p class="nota">Si llegó solo (página, WhatsApp, showroom), cuenta como de Zury. De esto sale el reparto: 50% a quien lo trajo y 25% a cada uno de los otros dos.</p>')
         + '<div class="dos-i">' + caja('fecha', 'Fecha del pedido', inp('fecha', 'type="date"')) + caja('entrega', 'Fecha de entrega', inp('entrega', 'type="date"')) + '</div>';
       if (paso === 2) { const red = w.forma === 'Redonda'; return caja('forma', 'Forma', ch('forma', C.FORMAS)) + caja('tipo', 'Uso', ch('tipo', C.TIPOS, 'tipoOtra'))
         + caja('medidas', 'Medidas finales (cm)', '<div class="tres-i">' + inp('largo', 'inputmode="decimal" placeholder="' + (red ? 'Diámetro' : 'Largo') + '" aria-label="Largo"') + (red ? '' : inp('ancho', 'inputmode="decimal" placeholder="Ancho" aria-label="Ancho"')) + inp('cantidad', 'inputmode="numeric" placeholder="Cuántas" aria-label="Cuántas"') + '</div><small class="nota">' + (red ? 'Diámetro' : 'Largo · ancho') + ' · cuántas, en cm (si pones 1.80 lo tomo como 180).</small>') + (PZ.medComunes(w) ? caja('', 'Medidas que más se venden (toca una)', PZ.medComunes(w)) : '')

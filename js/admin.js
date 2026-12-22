@@ -118,7 +118,7 @@
   // ---------- el modelo armado: todo conectado ----------
   function modelo(d, hoy) {
     const lista = o => Object.entries(o || {}).map(([id, x]) => Object.assign({ id }, x));
-    const M = { hoy, clientes: lista(d.clientes), pedidos: lista(d.pedidos).map(p => p.piezas && !Array.isArray(p.piezas) ? Object.assign(p, { piezas: Object.values(p.piezas) }) : p), deudas: lista(d.deudas), movs: lista(d.movs), sobrantes: lista(d.sobrantes), agendaMan: lista(d.agenda), bitacora: lista(d.bitacora).sort((a, b) => (b.creado || 0) - (a.creado || 0)) };
+    const M = { hoy, clientes: lista(d.clientes), pedidos: lista(d.pedidos).map(p => p.piezas && !Array.isArray(p.piezas) ? Object.assign(p, { piezas: Object.values(p.piezas) }) : p), deudas: lista(d.deudas), movs: lista(d.movs), traspasos: lista(d.traspasos).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')), sobrantes: lista(d.sobrantes), agendaMan: lista(d.agenda), bitacora: lista(d.bitacora).sort((a, b) => (b.creado || 0) - (a.creado || 0)) };
     M.movs.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || (a.creado || 0) - (b.creado || 0));
     M.cli = id => M.clientes.find(c => c.id === id);
     M.ped = id => M.pedidos.find(p => p.id === id);
@@ -227,6 +227,8 @@
       const mes = (m.fecha || '').slice(0, 7); porMes[mes] = porMes[mes] || { ent: 0, sal: 0 }; esIn(m) ? porMes[mes].ent += v : porMes[mes].sal += v;
       if (!esIn(m)) { const c = m.cat || 'Otro'; porCat[c] = (porCat[c] || 0) + v; }
     });
+    // traspasos (dinero/traspasos/<id> { monto, de:'Efectivo'|'Banco', a:'Banco'|'Efectivo', quien, fecha, nota }): no son ingreso ni gasto, solo cambian dónde está el dinero
+    (M.traspasos || []).forEach(t => { const v = num(t.monto); porMetodo[t.de === 'Banco' ? 'Banco' : 'Efectivo'] -= v; porMetodo[t.a === 'Efectivo' ? 'Efectivo' : 'Banco'] += v; });
     const ps = M.pedidos.map(p => [p, M.statsPedido(p)]), act = ps.filter(([p]) => !p.cerrado);
     const porCobrar = act.reduce((a, [, s]) => a + Math.max(s.porCobrar || 0, 0), 0), porGastar = act.reduce((a, [, s]) => a + (s.porGastar || 0), 0);
     const debemos = M.deudas.reduce((a, x) => a + Math.max(M.statsDeuda(x).falta, 0), 0);
@@ -2731,6 +2733,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
           + ganancias.map(([p, s]) => { const g = p.cerrado ? s.gananciaReal : s.ganancia; return '<tr><td><a href="#p=' + esc(p.id) + '">' + esc(M.nomPedido(p)) + '</a></td><td>' + (s.precio ? pesos(s.precio) : '—') + '</td><td>' + pesos(s.ent) + '</td><td>' + pesos(s.sal) + '</td><td class="' + (g != null ? cls(g) : '') + '">' + (g != null ? pesos(g) : '—') + '</td></tr>'; }).join('')
           + '</tbody><tfoot><tr><td>Gastos generales</td><td></td><td></td><td>' + pesos(T.gastoGeneral) + '</td><td class="r">' + pesos(-T.gastoGeneral) + '</td></tr></tfoot></table></div>' : vacioTxt('Sin pedidos con dinero.'))
       + repartoHTML()
+      + traspasosHTML()
       + plegable('De quién es el dinero', '', '<p class="nota">Cada cliente y cada préstamo es una "bolsa". En negativo = se usó dinero de otro.</p>' + (fondos.length ? '<ul class="fondos">' + fondos.map(f => '<li><span>' + esc(f.nombre) + '</span><b class="' + cls(f.saldo) + '">' + pesos(f.saldo) + '</b></li>').join('') + '</ul>' : vacioTxt('Sin bolsas.')))
       + plegable('Dinero anterior', 'archivo', '<p class="nota">Gastos e ingresos que se anotaron antes del sistema nuevo, solo para consultar.</p><a class="b chico" href="#v/dinero-anterior">Abrir el archivo</a>')
       + '<section class="caja"><div class="caja-t"><h2>Movimientos</h2><input id="q" type="search" placeholder="Buscar" value="' + esc(qDin) + '"></div><div class="chips filtros" id="fil">' + [['todos', 'Todos'], ['in', 'Entradas'], ['out', 'Salidas'], ['aclarar', 'Aclarar · ' + T.porAclarar]].map(([k, t]) => '<button data-v="' + k + '"' + (filDin === k ? ' class="on"' : '') + '>' + t + '</button>').join('') + '</div><div class="lista" id="movs"></div></section>';
@@ -2741,6 +2744,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
     $('#q').oninput = e => { qDin = e.target.value; pintar(); };
     $('#reg-d').onclick = () => registrar(); pintar();
     if ($('#rp-cambiar')) $('#rp-cambiar').onclick = cambiarTrajo;
+    if ($('#tr-n')) $('#tr-n').onclick = nuevoTraspaso;
   }
   // ---------- reparto entre socios (quién trajo a cada cliente) ----------
   function repartoHTML() {
@@ -2757,6 +2761,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PRECIOS; e
       + '<tr><td>Ganancia neta</td><td></td><td>' + pesos(Tt.neta) + '</td>' + S.map(n => '<td><b>' + pesos(Tt.por[n]) + '</b></td>').join('') + '</tr>'
       + '<tr><td colspan="' + (3 + S.length) + '"><small>Incluye ' + pesos(Tt.admin) + ' de administración para ' + esc(R.adminDe) + '.</small></td></tr></tfoot></table></div>'
       + '<button class="b chico" id="rp-cambiar">Cambiar quién trajo a cada cliente</button>', true);
+  }
+  function traspasosHTML() {
+    const l = (M.traspasos || []).slice().reverse();
+    return plegable('Traspasos entre efectivo y banco', l.length ? l.length + '' : '', '<p class="nota">Cuando depositas efectivo en Tkash o sacas del banco. No es ingreso ni gasto: el total no cambia, solo dónde está el dinero.</p>'
+      + (l.length ? '<ul class="hacer-l">' + l.map(t => '<li><span><b>' + pesos(num(t.monto)) + ' · ' + esc(t.de || 'Efectivo') + ' → ' + esc(t.a || 'Banco') + '</b><small>' + esc(fC(t.fecha) || t.fecha || '') + (t.quien ? ' · ' + esc(t.quien) : '') + (t.nota ? ' · ' + esc(t.nota) : '') + '</small></span></li>').join('') + '</ul>' : '')
+      + '<button class="b chico" id="tr-n">＋ Traspaso</button>');
+  }
+  function nuevoTraspaso() {
+    const d = { monto: '', dir: 'Efectivo → Banco', quien: 'Zury', fecha: hoy(), nota: '' }, DIR = ['Efectivo → Banco', 'Banco → Efectivo'];
+    const chips = (k, l) => '<div class="chips" data-tg="' + k + '">' + l.map(v => '<button type="button" data-v="' + esc(v) + '"' + (d[k] === v ? ' class="on"' : '') + '>' + esc(v) + '</button>').join('') + '</div>';
+    hoja('Traspaso', '<label class="campo">Cantidad<input id="tr-m" inputmode="decimal" placeholder="$0"></label><div class="campo">De dónde a dónde' + chips('dir', DIR) + '</div><div class="campo">Quién' + chips('quien', ['Zury', 'David']) + '</div>'
+      + '<div class="dos-i"><label class="campo">Fecha<input id="tr-f" type="date" value="' + esc(d.fecha) + '"></label><label class="campo">Nota<input id="tr-no" maxlength="80" placeholder="ej. depósito de efectivo"></label></div><button class="b negro grande" id="tr-ok">Guardar</button>', h => {
+      $$('[data-tg]', h).forEach(g => $$('button', g).forEach(b => b.onclick = () => { d[g.dataset.tg] = b.dataset.v; $$('button', g).forEach(o => o.classList.toggle('on', o === b)); }));
+      $('#tr-ok', h).onclick = async () => {
+        const monto = num($('#tr-m', h).value); d.fecha = $('#tr-f', h).value || hoy(); d.nota = $('#tr-no', h).value.trim();
+        if (!(monto > 0)) return aviso('Pon la cantidad.', true);
+        const [de, a] = d.dir.split(' → ');
+        if (!await clave('Guardar traspaso', [['Cantidad', pesos(monto)], ['De', de], ['A', a], ['Quién', d.quien], ['Fecha', d.fecha]])) return;
+        cerrarHoja();
+        await guardarYa(() => A.nodoAgrega('dinero/traspasos', { monto, de, a, quien: d.quien, fecha: d.fecha, nota: d.nota || null }), 'Traspaso guardado', 'Traspaso ' + pesos(monto) + ' de ' + de + ' a ' + a + ' (' + d.quien + ')');
+      };
+    });
   }
   function cambiarTrajo() {
     const ps = M.pedidos.slice().sort((a, b) => (a.folio || 0) - (b.folio || 0)), sel = {};
